@@ -3,8 +3,9 @@
 **Generado:** 27 de noviembre de 2026  
 **Repositorio:** https://github.com/arielbri0723-design/sentinel-api-backend  
 **Rama de trabajo:** `main`  
-**Commit actual en `main`:** `6c46f3c feat(auth): agregar registro, login y sesiones opacas`  
-**Estado general:** Hito 1 completado hasta la Fase 2. Fase 3 (alertas PostGIS) planeada, no iniciada.
+**Último commit funcional en `main`:** `6c46f3c feat(auth): agregar registro, login y sesiones opacas`  
+**Estado general:** Hito 0 cerrado; Hito 1 completado hasta la Fase 2. Fase 3 (alertas PostGIS) planeada, no iniciada.  
+**Cobertura:** Hito 0 completo desde el esqueleto inicial (sección 2.1), Fase 1 y Fase 2 del Hito 1; Fase 3 queda documentada como plan.
 
 Este documento resume desde el comienzo hasta hoy: qué se hizo, por qué, qué decisiones quedaron fijadas, qué comandos se ejecutaron, qué incidentes ocurrieron y qué sigue. Está pensado para que pueda entregarse a otro agente sin pérdida de contexto.
 
@@ -35,17 +36,107 @@ Resultados de tests al cierre:
 
 ## 2. Línea de tiempo detallada
 
-### 2.1 Fase 0 — Línea base
+### 2.1 Hito 0 — Desde el esqueleto hasta la línea base
 
+**Período:** 23–25 de noviembre de 2026  
+**Commits:** `38f3755` → `b938a83` (20 commits)  
+**Resultado:** infraestructura reproducible, API con `/health` y `/ready`, 7 unitarios + 5 de integración verdes, CI con auditoría de dependencias y Dependabot activo.
+
+#### 2.1.1 El esqueleto inicial (`38f3755`, 23 de noviembre)
+
+Primer commit del repositorio. No había aplicación previa: se creó la estructura completa en una sola entrega.
+
+| Archivo | Contenido original |
+|---|---|
+| `docker-compose.yml` | Tres servicios: `postgres` (`postgis/postgis:16-3.4`, volumen `pgdata`, puerto `127.0.0.1:5432`), `redis` (`redis:7`, `appendonly yes`, `requirepass`, volumen `redisdata`) y `api` (build `./api`, puerto `127.0.0.1:8000`, `depends_on` con healthchecks). Después se sumó `pgadmin` bajo el perfil `tools`. |
+| `.env.example` | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `PGADMIN_EMAIL`, `PGADMIN_PASSWORD`. `.env` quedó excluido por `.gitignore` desde el primer commit. |
+| `api/Dockerfile` | `python:3.12-slim`, `WORKDIR /srv`, instalación de requirements, usuario no root `appuser`, `CMD uvicorn app.main:app`. |
+| `api/requirements.txt` | `fastapi==0.115.6`, `uvicorn[standard]==0.34.0`, `psycopg[binary,pool]==3.2.3`, `redis==5.2.1`, `pydantic-settings==2.7.0`, `pytest==8.3.4`, `httpx==0.28.1`. |
+| `api/app/config.py` | `Settings(BaseSettings)` con `database_url` y `redis_url`, inyectadas por compose. |
+| `api/app/db.py` | `check_database()` con `psycopg.connect(...).execute("SELECT 1")`; `check_postgis()` consultaba `pg_available_extensions`. |
+| `api/app/cache.py` | `check_redis()` con `redis.Redis.from_url(...).ping()`. |
+| `api/app/routers/health.py` | `GET /health` → `{"status":"ok"}` sin tocar dependencias; `GET /ready` → `200` / `503` con `{"status", "checks": {database, postgis, redis}}`, sin filtrar detalles internos. |
+| `api/app/main.py` | `FastAPI(title="Red de alerta - API", version="0.1.0")`, sin `/docs`, `/redoc` ni `/openapi.json`. |
+| `api/tests/test_health.py` | 4 unitarios: `/health`, `/ready` OK, `/ready` degradado y documentación privada. Las dependencias se simulaban con `monkeypatch`. |
+
+Decisiones del esqueleto que se mantuvieron: sin documentación pública, endpoints separados para "vivo" y "listo", y credenciales solo por entorno.
+
+#### 2.1.3 Documentación, licencia y nombres (23–24 de noviembre)
+
+| Commit | Cambio | Motivo |
+|---|---|---|
+| `f608f2f` | `Remove rule from README` | Se sacó una nota duplicada del README. |
+| `6626b05` | README detallado | Se agregaron tecnologías, arquitectura, funciones, configuración, ejecución local, verificación y seguridad. |
+| `e3c83f3` | `docs: migrate README to Sentinel API` | El README todavía hablaba del nombre anterior. |
+| `5614a45` | Estado del proyecto y datos del autor | Se actualizó la descripción y la sección de autor. |
+| `5adbd3d` | Licencia MIT | Sin licencia, el código queda con todos los derechos reservados por defecto. |
+| `d4f1406` | README con tecnologías | Se completó la lista de stack. |
+| `22fc0a8` | Restaurar la introducción | La descripción del repositorio se había pegado dentro del README y duplicaba la sección "Tecnologías"; esa descripción es metadata de GitHub, no del archivo. |
+| `0d07447` | Unificar `sentinel-api-backend` | Nombre del proyecto, del repositorio y del compose alineados. |
+| `527c603` | Renombrar base y usuario a `sentinel` | Un clon nuevo arrancaba consistente de punta a punta. **Nota importante:** un volumen `pgdata` ya inicializado conserva la base y el rol viejos. Por eso el `.env` local sigue con `POSTGRES_DB=redalerta` y `POSTGRES_USER=redalerta` y **no se recreó el volumen**. |
+| `b84e2f9` | Alinear ejemplos de `.env` | El comentario pedía contraseñas solo con letras y números, pero los ejemplos tenían guiones; además decía que agregaras `.env` a `.gitignore` cuando ya estaba. |
+| `1e2b4a4` | `AGENTS.md` | OpenCode lo carga en cada sesión: stack, comandos, convenciones, estado del hito y advertencia sobre el `.env` local y el volumen existente. |
+
+#### 2.1.4 Correcciones funcionales y endurecimiento (24 de noviembre)
+
+**`f99c975 fix: check_postgis verificaba disponibilidad, no instalacion`**
+
+- `pg_available_extensions` responde que PostGIS *puede* instalarse, así que `/ready` daba verde aunque faltara `CREATE EXTENSION`.
+- Se cambió por `SELECT postgis_version()`, que obliga a cargar la extensión y falla si no está.
+- Se agregaron `statement_timeout=3000` y `connect_timeout=3` en los chequeos de base, logging del error en el servidor (el cliente solo ve un booleano), `socket_timeout` y cliente Redis único, y `@lru_cache` en `get_settings()`.
+- Compose: variables obligatorias con `${VAR:?mensaje}`, `pg_isready -h 127.0.0.1` con `start_period: 40s` (durante `initdb` el entrypoint levanta un Postgres temporal que solo escucha por socket), `REDISCLI_AUTH` para no mandar la clave por argumento visible en `ps`, `shm_size`, `stop_grace_period` y volumen para pgAdmin.
+
+**`2b1dc0d fix(docker): /srv escribible por appuser`**
+
+- pytest no podía crear `/srv/.pytest_cache` y avisaba `Permission denied` en cada corrida.
+- `appuser` pasó a ser dueño de `/srv` y los `COPY` usan `--chown`.
+
+#### 2.1.5 CI y tests de integración (24 de noviembre)
+
+**`a1c4f8d ci: correr tests en cada push y validar el compose`**
+
+- Dos jobs: `pytest (Python 3.12)` y build de la imagen + tests dentro del contenedor + `docker compose config`.
+- Se agregó el badge del workflow al README.
+
+**`d9c8bd5 test: tests de integracion contra Postgres/PostGIS y Redis`**
+
+- Nuevo `api/tests/test_dependencies.py` con el marker `integration` y `api/pytest.ini` para dejar esa suite fuera de la corrida por defecto; el Dockerfile copia `pytest.ini` para que la configuración exista dentro de la imagen.
+- `test_postgis_ausente_devuelve_false` protege el fix de `/ready`. Originalmente creaba una base temporal; con la implementación vieja el test fallaba (`assert True is False`), verificado por mutación.
+- Después de `361dc08` la API perdió `CREATEDB`, así que el test se adaptó: usa `SET search_path = pg_catalog` para simular una base sin PostGIS sin crear ni borrar bases. Esa es la versión que describe el README corregido en `d455b9c`.
+
+**`c71c2a4 ci: job de integracion con servicios de PostGIS y Redis`**
+
+- Postgres y Redis como `services` de GitHub Actions con healthchecks.
+- El job corre `pytest -m integration`, de modo que el arreglo de `/ready` queda protegido en el CI.
+
+#### 2.1.6 Seguridad (25 de noviembre)
+
+**`361dc08 fix(seguridad): la API usa un rol de Postgres sin privilegios`**
+
+- El superusuario del cluster hacía que RLS no se aplicara y que cualquier bug de SQL tuviera control total.
+- Se creó `api/db/init/01-app-role.sh`: rol `sentinel_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE` con `CONNECT` en la base y `USAGE` en `public`. El script es idempotente y también se aplicó al volumen existente.
+- `DATABASE_URL` de la API pasó a usar ese rol; `APP_PASSWORD` se agregó a `.env.example`.
+- Nuevo test de integración `test_la_api_no_usa_superusuario`: comprueba `rolsuper = false` y `rolcreatedb = false`.
+
+**`b053d44 feat(seguridad): limite de peticiones y cabeceras de respuesta`**
+
+- `api/app/ratelimit.py`: ventana deslizante en memoria por `(IP, ruta)`, con `RateLimitMiddleware`. Límites originales: `/ready` 30/min, `/auth/login` 5/15 min, resto 120/min; respuesta `429` con `Retry-After`.
+- Todas las respuestas llevan cabeceras restrictivas (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Content-Security-Policy`) y no se exponen CORS.
+- Los tests limpian el contador con `reset_rate_limits()` en cada caso. Este mecanismo sigue siendo **en memoria y por proceso**; el lockout de login real quedó en Redis en la Fase 2.
+
+#### 2.1.7 Cierre del Hito 0 (`b938a83`, 25 de noviembre)
+
+- `pip-audit` quedó como paso **informativo** porque las versiones fijadas tienen avisos conocidos; hacerlo bloqueante exigía subir FastAPI y pytest.
+- Dependabot activo con actualizaciones semanales. Esos 7 PRs se dejaron abiertos para la Fase 5.
+- Línea base de vulnerabilidades: **16 avisos** en `pytest 8.3.4` y `starlette 0.41.3`.
+- Chequeo final: `/health` → `200 {"status":"ok"}`; `/ready` → `200` con `database`, `postgis` y `redis` en `true`; 7 unitarios y 5 de integración verdes; `docker compose config -q` → OK.
+
+#### 2.1.8 Estado del Hito 0 al iniciar el Hito 1
+
+- `main` sincronizado en `b938a83`, árbol limpio.
 - Docker Desktop estaba apagado; se inició y se levantó el stack.
-- `main` estaba sincronizado en `b938a83`.
-- Se creó la rama `hito-1`.
-- Verificación inicial:
-  - `/health` → `200 {"status":"ok"}`.
-  - `/ready` → `200` con los tres checks en `true`.
-  - 7 tests unitarios y 5 de integración verdes.
-  - `docker compose config -q` → OK.
-- Línea base de `pip-audit`: **16 vulnerabilidades** en `pytest 8.3.4` y `starlette 0.41.3`.
+- Se creó la rama `hito-1` para la Fase 1.
+- Los volúmenes `pgdata` y `redisdata` se conservaron: no se ejecutó `docker compose down -v` ni se borró ninguna base.
 
 ### 2.2 Fase 1 — Capa de datos y tabla de usuarios
 
@@ -347,7 +438,8 @@ REPOSITORIO Y ESTADO
 - Local: C:\Users\ariel\Downloads\red-alerta-hito0\red-alerta
 - Rama actual: main
 - Commit actual: 6c46f3c feat(auth): agregar registro, login y sesiones opacas
-- Fase 0, Fase 1 y Fase 2: terminadas, mergeadas y con CI verde (PR #8 y #9).
+- Hito 0: terminado (38f3755 a b938a83). Historia completa del esqueleto y los 20 cambios iniciales en docs/INFORME_HITO1.md sección 2.1; no hace falta reconstruirla.
+- Fase 1 y Fase 2: terminadas, mergeadas y con CI verde (PR #8 y #9).
 - Fase 3: planeada en docs/INFORME_HITO1.md sección 8, NO iniciada.
 - Tests: 21 unitarios + 17 de integración verdes. alembic check limpio. /ready con database/postgis/redis en true.
 - Docker Desktop puede estar apagado tras un reinicio: esperar a que el daemon responda antes de build.
