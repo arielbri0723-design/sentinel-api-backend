@@ -50,6 +50,53 @@ def test_engine(
     engine.dispose()
 
 
+def test_la_tabla_de_alertas_tiene_geografia_y_rls(test_engine: Engine) -> None:
+    command.upgrade(_config(), "head")
+
+    inspector = inspect(test_engine)
+    assert inspector.has_table("alerts")
+    columnas = {columna["name"] for columna in inspector.get_columns("alerts")}
+    assert columnas == {
+        "id",
+        "user_id",
+        "kind",
+        "description",
+        "location",
+        "radius_m",
+        "created_at",
+        "expires_at",
+        "is_active",
+    }
+    indices = {indice["name"] for indice in inspector.get_indexes("alerts")}
+    assert {
+        "ix_alerts_user_id",
+        "ix_alerts_activa_expira",
+        "ix_alerts_location",
+    } <= indices
+
+    with test_engine.connect() as connection:
+        tipo = connection.execute(
+            text(
+                "SELECT udt_name FROM information_schema.columns "
+                "WHERE table_name = 'alerts' AND column_name = 'location'"
+            )
+        ).scalar_one()
+        rls, forzada = connection.execute(
+            text(
+                "SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
+                "WHERE relname = 'alerts'"
+            )
+        ).one()
+        politicas = connection.execute(
+            text("SELECT count(*) FROM pg_policies WHERE tablename = 'alerts'")
+        ).scalar_one()
+
+    assert tipo == "geography"
+    assert rls is True
+    assert forzada is True
+    assert politicas == 4
+
+
 def test_las_migraciones_suben_y_bajan(test_engine: Engine) -> None:
     config = _config()
 
