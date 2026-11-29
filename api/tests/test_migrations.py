@@ -90,11 +90,22 @@ def test_la_tabla_de_alertas_tiene_geografia_y_rls(test_engine: Engine) -> None:
         politicas = connection.execute(
             text("SELECT count(*) FROM pg_policies WHERE tablename = 'alerts'")
         ).scalar_one()
+        politica_select = connection.execute(
+            text(
+                "SELECT pg_get_expr(polqual, polrelid) FROM pg_policy "
+                "WHERE polrelid = 'alerts'::regclass "
+                "AND polname = 'alerts_select'"
+            )
+        ).scalar_one()
 
     assert tipo == "geography"
     assert rls is True
     assert forzada is True
     assert politicas == 4
+    # El estado se filtra en la consulta: si vuelve a la política, un UPDATE
+    # que vence o desactiva la alerta falla con violación de RLS.
+    assert "expires_at" not in politica_select
+    assert "is_active" not in politica_select
 
 
 def test_las_migraciones_suben_y_bajan(test_engine: Engine) -> None:
