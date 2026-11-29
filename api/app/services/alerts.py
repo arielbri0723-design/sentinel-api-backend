@@ -1,7 +1,8 @@
 """Reglas de negocio de alertas geolocalizadas.
 
-Las consultas dependen de RLS: `get_current_user` fija el usuario en la sesión
-y Postgres decide qué filas se pueden leer, insertar o borrar.
+RLS controla autenticación y ownership. El estado de la alerta (activa y
+vigente) se filtra en la consulta: si estuviera en la política `SELECT`,
+Postgres rechazaría el `UPDATE` que la vence o la desactiva.
 """
 
 import uuid
@@ -84,7 +85,11 @@ def buscar_cercanas(
             func.ST_X(geometria).label("longitude"),
             distancia.label("distance_m"),
         )
-        .where(func.ST_DWithin(Alert.location, punto, radius_m))
+        .where(
+            Alert.is_active.is_(True),
+            Alert.expires_at > func.now(),
+            func.ST_DWithin(Alert.location, punto, radius_m),
+        )
         .order_by(distancia)
         .limit(limit)
     ).all()

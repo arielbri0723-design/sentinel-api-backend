@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 from geoalchemy2.elements import WKTElement
-from sqlalchemy import func, insert, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import DBAPIError
 
 from app.database import SessionLocal
@@ -143,30 +143,40 @@ def test_alertas_ordenadas_por_distancia(cliente, usuario_a):
     assert 100 < distancias[1] < 120
 
 
-def test_alerta_expirada_no_aparece_ni_se_puede_borrar(cliente, usuario_a):
+def test_alerta_vencida_desaparece_y_no_se_puede_borrar(cliente, usuario_a):
     usuario_id, cabecera = usuario_a
-    alerta_id = uuid.uuid4()
+    creada = _crear_alerta(cliente, cabecera).json()
 
-    # La API no permite crear alertas vencidas. Se inserta con Core (sin
-    # RETURNING, que también quedaría filtrado por la política de SELECT)
-    # para comprobar que RLS las oculta igual.
     with _con_contexto(usuario_id) as session:
-        session.execute(
-            insert(Alert).values(
-                id=alerta_id,
-                user_id=usuario_id,
-                kind="clima",
-                description="Alerta ya vencida",
-                location=WKTElement(f"POINT({LONGITUD} {LATITUD})", srid=4326),
-                radius_m=500,
-                expires_at=datetime.now(timezone.utc) - timedelta(minutes=1),
+        resultado = session.execute(
+            update(Alert)
+            .where(Alert.id == uuid.UUID(creada["id"]))
+            .values(
+                expires_at=datetime.now(timezone.utc) - timedelta(minutes=1)
             )
         )
+        assert resultado.rowcount == 1
         session.commit()
 
     assert _cercanas(cliente, cabecera).json() == []
-    borrado = cliente.delete(f"/alerts/{alerta_id}", headers=cabecera)
+    borrado = cliente.delete(f"/alerts/{creada['id']}", headers=cabecera)
     assert borrado.status_code == 404
+
+
+def test_alerta_desactivada_desaparece_del_listado(cliente, usuario_a):
+    usuario_id, cabecera = usuario_a
+    creada = _crear_alerta(cliente, cabecera).json()
+
+    with _con_contexto(usuario_id) as session:
+        resultado = session.execute(
+            update(Alert)
+            .where(Alert.id == uuid.UUID(creada["id"]))
+            .values(is_active=False)
+        )
+        assert resultado.rowcount == 1
+        session.commit()
+
+    assert _cercanas(cliente, cabecera).json() == []
 
 
 def test_otro_usuario_no_puede_borrar_una_alerta_ajena(cliente, usuario_a):
