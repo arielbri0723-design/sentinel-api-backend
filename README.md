@@ -3,22 +3,25 @@
 [![tests](https://github.com/arielbri0723-design/sentinel-api-backend/actions/workflows/tests.yml/badge.svg)](https://github.com/arielbri0723-design/sentinel-api-backend/actions/workflows/tests.yml)
 
 Backend de una red de alerta para conductores, en desarrollo.
-Este primer hito deja lista la base técnica: API, base de datos geoespacial, caché y pruebas automáticas.
-Todavía no incluye las funciones de alertas ni la app móvil.
+El Hito 1 deja lista la base técnica y las funciones principales: API, base de datos geoespacial, autenticación con sesiones y alertas geolocalizadas con consulta por cercanía.
+Todavía no incluye la app móvil.
 
 ## Estado del proyecto
 
 - **Hito 0 (completado):** infraestructura con Docker Compose, API en FastAPI con endpoints de salud y pruebas automáticas.
-- **Hito 1 (en curso):** usuarios, autenticación, alertas y consulta de alertas cercanas con PostGIS.
-  - **Fase 1 (completada):** capa de datos con SQLAlchemy 2.0 y Alembic, tabla `users`, roles separados para la API y las migraciones.
-  - **Próximo:** registro, login y sesiones (Fase 2).
+- **Hito 1 (Fases 1 a 3 completadas):** usuarios, autenticación con sesiones y alertas geolocalizadas con PostGIS.
+  - **Fase 1:** capa de datos con SQLAlchemy 2.0 y Alembic, tabla `users`, roles separados para la API y las migraciones.
+  - **Fase 2:** registro, login, logout y sesiones opacas en Redis, con Argon2id, lockout y rate limit.
+  - **Fase 3:** alertas con `geography(Point,4326)`, búsqueda por cercanía y RLS de Postgres.
+- **Próximo:** revisar dependencias (Fase 5), terminar la documentación (Fase 6) y endurecer para producción (Fase 7).
 
 ## Tecnologías
 
 - Python 3.12 · FastAPI 0.115 · Pydantic Settings 2.7
-- SQLAlchemy 2.0 · Alembic 1.20 · psycopg 3.2
-- PostgreSQL 16 con PostGIS 3.4 (`postgis/postgis:16-3.4`)
-- Redis 7 (persistencia AOF, con contraseña)
+- SQLAlchemy 2.0 · Alembic 1.20 · psycopg 3.2 · GeoAlchemy2 0.21
+- PostgreSQL 16 con PostGIS 3.4 (`postgis/postgis:16-3.4`) y RLS
+- Redis 7 (persistencia AOF, con contraseña) para sesiones y lockout
+- Argon2id (`pwdlib`) · email-validator
 - Docker y Docker Compose
 - Pytest 8.3 · HTTPX 0.28
 
@@ -33,33 +36,52 @@ sentinel-api-backend/
 ├── api/
 │   ├── app/
 │   │   ├── models/
+│   │   │   ├── alert.py        # modelo Alert con geography(Point,4326)
 │   │   │   ├── base.py         # DeclarativeBase de SQLAlchemy
 │   │   │   └── user.py         # modelo User
 │   │   ├── routers/
+│   │   │   ├── alerts.py       # POST /alerts, GET /alerts/nearby, DELETE
+│   │   │   ├── auth.py         # registro, login, logout y /auth/me
 │   │   │   └── health.py
+│   │   ├── schemas/
+│   │   │   ├── alert.py        # validación de alertas
+│   │   │   └── auth.py         # validación de auth
+│   │   ├── services/
+│   │   │   ├── alerts.py       # crear, buscar cercanas y borrar
+│   │   │   └── auth.py         # registro, login y logout
 │   │   ├── cache.py           # cliente Redis y chequeo de salud
 │   │   ├── config.py          # configuración desde el entorno
 │   │   ├── database.py        # engine, sesiones y conexión a Postgres
 │   │   ├── db.py              # chequeos de /ready
+│   │   ├── dependencies.py    # usuario actual y contexto RLS
 │   │   ├── main.py
-│   │   └── ratelimit.py       # límite de peticiones por IP
+│   │   ├── ratelimit.py       # límite de peticiones por IP
+│   │   ├── security.py        # Argon2id y tokens opacos
+│   │   └── sessions.py        # sesiones y lockout en Redis
 │   ├── db/
 │   │   └── init/
 │   │       ├── 01-app-role.sh      # crea el rol sin privilegios
 │   │       └── 02-migrator-role.sh # crea el rol DDL y la base de tests
 │   ├── migrations/
 │   │   ├── versions/
-│   │   │   └── 0001_usuarios.py    # crea la tabla users
+│   │   │   ├── 0001_usuarios.py            # crea la tabla users
+│   │   │   ├── 0002_alertas.py             # crea alerts, RLS y políticas
+│   │   │   └── 0003_alertas_visibilidad.py # desacopla la visibilidad del estado
 │   │   ├── env.py
 │   │   └── script.py.mako
 │   ├── tests/
 │   │   ├── conftest.py
-│   │   ├── test_database.py       # engine y normalización de URL
-│   │   ├── test_dependencies.py   # integración con Postgres y Redis reales
+│   │   ├── test_alerts.py          # integración de alertas y RLS
+│   │   ├── test_alert_schemas.py   # validación de alertas
+│   │   ├── test_auth.py            # integración de auth
+│   │   ├── test_auth_schemas.py    # validación de auth
+│   │   ├── test_database.py        # engine y normalización de URL
+│   │   ├── test_dependencies.py    # integración con Postgres y Redis reales
 │   │   ├── test_health.py
-│   │   ├── test_migrations.py     # upgrade/downgrade en sentinel_test
-│   │   ├── test_permisos_db.py    # la API no puede hacer DDL
+│   │   ├── test_migrations.py      # upgrade/downgrade en sentinel_test
+│   │   ├── test_permisos_db.py     # la API no puede hacer DDL
 │   │   ├── test_ratelimit.py
+│   │   ├── test_security.py        # hash y tokens
 │   │   └── test_user_model.py
 │   ├── .dockerignore
 │   ├── Dockerfile
@@ -133,6 +155,8 @@ Redis solo es accesible desde la red interna de Docker.
 
 ## Endpoints
 
+Salvo `/health` y `/ready`, todas las rutas requieren `Authorization: Bearer <token>`.
+
 - `GET /health`: la API está viva. No toca la base ni Redis.
 
 ```json
@@ -151,6 +175,23 @@ Redis solo es accesible desde la red interna de Docker.
 
 El chequeo de PostGIS no se conforma con que la extensión esté *disponible*: llama a `postgis_version()`, así que si falta el `CREATE EXTENSION` responde `false` en vez de dar un falso positivo.
 
+### Autenticación
+
+- `POST /auth/register` → 201, crea el usuario.
+- `POST /auth/login` → 200 con `access_token`; 401 genérico si el email no existe o la clave es incorrecta.
+- `POST /auth/logout` → 204, revoca la sesión.
+- `GET /auth/me` → 200 con el usuario actual.
+
+Los tokens son opacos (no JWT): en Redis solo se guarda su SHA-256, con TTL de 7 días. Cinco fallos de login en 15 minutos bloquean la cuenta temporalmente.
+
+### Alertas
+
+- `POST /alerts` → 201. Cuerpo: `kind`, `description`, `latitude`, `longitude`, `radius_m` y `expires_at` opcional (máximo 7 días).
+- `GET /alerts/nearby?lat=&lon=&radius_m=&limit=` → 200, alertas activas ordenadas por distancia, con `distance_m`.
+- `DELETE /alerts/{id}` → 204 si la alerta es propia; 404 si es ajena, inexistente, vencida o inactiva.
+
+Las alertas activas las ve cualquier usuario autenticado; crear y borrar queda limitado al dueño mediante RLS de Postgres.
+
 La documentación automática (`/docs`, `/redoc`, `/openapi.json`) está desactivada a propósito.
 
 ## Pruebas
@@ -168,6 +209,8 @@ docker compose up -d
 docker compose --profile migrate run --rm migrate python -m pytest -q -m integration
 ```
 
+Al cierre del Hito 1 la suite tiene **36 tests unitarios** y **32 de integración**.
+
 El comando `docker compose run --rm api python -m pytest -m integration` **no** sirve: la API no recibe `MIGRATION_DATABASE_URL` a propósito.
 
 Uno de los tests fuerza `search_path=pg_catalog` para que `postgis_version()` no se resuelva y verifica que `check_postgis()` devuelva `false`. Es el test que impide que se repita el falso verde de `/ready`: con la implementación vieja (`pg_available_extensions`) falla.
@@ -178,7 +221,9 @@ En cada push a `main` y en cada pull request, GitHub Actions corre tres jobs en 
 
 - La API se conecta a Postgres con el rol `sentinel_app`, sin `SUPERUSER` ni `CREATEDB`. Es necesario para que las políticas RLS del Hito 1 se apliquen de verdad.
 - Las migraciones usan un rol aparte, `sentinel_migrator`, con `CREATE` solo en el esquema `public`. La API nunca recibe esa clave.
-- `/ready` acepta hasta 30 peticiones por minuto por IP (429 y `Retry-After` después); el resto de las rutas, 120. Las respuestas llevan headers de seguridad y no exponen CORS.
+- Las contraseñas se guardan con Argon2id; los tokens de sesión son opacos y en Redis solo queda su SHA-256.
+- Las alertas usan RLS: sin sesión no se devuelve ninguna fila y solo el dueño puede crear o borrar. El estado de la alerta se filtra en la consulta, no en la política.
+- `/ready` acepta hasta 30 peticiones por minuto por IP (429 y `Retry-After` después); el resto de las rutas, 120. `/auth/login` y `/auth/register` aceptan 5 intentos cada 15 minutos. Las respuestas llevan headers de seguridad y no exponen CORS.
 - El contenedor de la API corre como usuario sin privilegios (`appuser`), no como root.
 - Redis exige contraseña y guarda sus datos con persistencia AOF.
 - Las contraseñas viven en `.env`, que está en `.gitignore`.
