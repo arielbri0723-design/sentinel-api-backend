@@ -1,11 +1,11 @@
 # Informe del Hito 1 — Sentinel API Backend
 
-**Generado:** 27 de noviembre de 2026  
+**Actualizado:** 29 de noviembre de 2026  
 **Repositorio:** https://github.com/arielbri0723-design/sentinel-api-backend  
-**Rama de trabajo:** `main`  
-**Último commit funcional en `main`:** `6c46f3c feat(auth): agregar registro, login y sesiones opacas`  
-**Estado general:** Hito 0 cerrado; Hito 1 completado hasta la Fase 2. Fase 3 (alertas PostGIS) planeada, no iniciada.  
-**Cobertura:** Hito 0 completo desde el esqueleto inicial (sección 2.1), Fase 1 y Fase 2 del Hito 1; Fase 3 queda documentada como plan.
+**Rama de trabajo:** `main` (local, con 2 commits de documentación sin publicar)  
+**Último commit funcional en `origin/main`:** `fcf4b16 fix(geo): desacoplar la visibilidad de las alertas de su estado`  
+**Estado general:** Hito 0 cerrado; Hito 1 completado hasta la Fase 3 (alertas PostGIS con RLS).  
+**Cobertura:** Hito 0 completo desde el esqueleto inicial (sección 2.1) y Fases 1, 2 y 3 del Hito 1. Los pendientes conocidos están en la sección 7.
 
 Este documento resume desde el comienzo hasta hoy: qué se hizo, por qué, qué decisiones quedaron fijadas, qué comandos se ejecutaron, qué incidentes ocurrieron y qué sigue. Está pensado para que pueda entregarse a otro agente sin pérdida de contexto.
 
@@ -18,19 +18,21 @@ Este documento resume desde el comienzo hasta hoy: qué se hizo, por qué, qué 
 | Fase 0 — Línea base | Completada | `b938a83` | — | Verde |
 | Fase 1 — Base de datos y usuarios | Completada | `49c1457` | #8 | Verde |
 | Fase 2 — Autenticación y sesiones | Completada | `6c46f3c` | #9 | Verde |
-| Fase 3 — Alertas con PostGIS y RLS | **Planeada, sin iniciar** | — | — | — |
+| Fase 3 — Alertas con PostGIS y RLS | Completada | `ed9b214` + `fcf4b16` | Mergeado (squash) | Verde |
 | Fase 5 — ruff / pip-audit / Dependabot | Pendiente | — | — | — |
 | Fase 6 — Documentación final | Pendiente | — | — | — |
 | Fase 7 — Endurecimiento / producción | Pendiente | — | — | — |
 
 Resultados de tests al cierre:
 
-- **21 tests unitarios** verdes.
-- **17 tests de integración** verdes.
+- **36 tests unitarios** verdes.
+- **32 tests de integración** verdes.
 - `alembic check`: sin operaciones pendientes.
 - `/health` y `/ready`: 200, con `database`, `postgis` y `redis` en `true`.
 - `docker compose config -q`: OK.
 - `pip-audit`: 16 avisos conocidos de la línea base (`pytest 8.3.4`, `starlette 0.41.3`). No agregaron avisos las dependencias nuevas.
+
+> El PR de la Fase 3 se integró con squash, por eso los commits locales `e4db557` y `e3e5c20` aparecen en `origin/main` como `ed9b214` y `fcf4b16`. El contenido es idéntico.
 
 ---
 
@@ -218,21 +220,116 @@ Archivos modificados:
 | `docker-compose.yml` | `migrate` y `migrate-test` usan Redis DB 15. |
 | `.github/workflows/tests.yml` | Job de integración usa Redis DB 15. |
 
+### 2.5 Fase 3 — Alertas geolocalizadas con PostGIS y RLS
+
+**Commits locales:** `e4db557 feat(geo): agregar alertas PostGIS con RLS` y `e3e5c20 fix(geo): desacoplar la visibilidad de las alertas de su estado`  
+**Merge en `origin/main`:** `ed9b214` y `fcf4b16` (PR mergeado con squash, CI verde)  
+**Tests:** 36 unitarios + 32 de integración.
+
+Decisiones de diseño:
+
+- RLS controla **autenticación y ownership**; el estado de la alerta (`is_active`, `expires_at`) se filtra en la consulta, no en la política `SELECT` (ver 2.5.2).
+- Cualquier usuario autenticado puede **leer** alertas activas; insertar, modificar y borrar queda restringido al dueño.
+- Borrar una alerta ajena, inexistente, vencida o inactiva devuelve **404**, sin revelar si existe.
+- Las respuestas no exponen `user_id` ni datos del autor.
+
+Archivos creados:
+
+| Archivo | Contrato |
+|---|---|
+| `api/app/models/alert.py` | Modelo `Alert` con `geography(Point,4326)`, checks e índices. |
+| `api/app/schemas/alert.py` | `AlertCreate`, `AlertResponse`, `AlertNearbyResponse`; valida kind, coordenadas, radio 50..5000 y vigencia máxima de 7 días. |
+| `api/app/services/alerts.py` | Crear, buscar cercanas con `ST_DWithin`/`ST_Distance` y borrar. |
+| `api/app/routers/alerts.py` | `POST /alerts`, `GET /alerts/nearby`, `DELETE /alerts/{id}`. |
+| `api/migrations/versions/0002_alertas.py` | Tabla, índices GiST/DML, RLS `ENABLE` + `FORCE` y 4 políticas. |
+| `api/migrations/versions/0003_alertas_visibilidad.py` | Desacopla la política `SELECT` del estado de la alerta. |
+| `api/tests/test_alert_schemas.py` | 12 unitarios de validación. |
+| `api/tests/test_alerts.py` | 13 de integración con PostGIS y RLS reales. |
+
+Archivos modificados:
+
+| Archivo | Cambio |
+|---|---|
+| `api/app/dependencies.py` | `get_current_user` fija `set_config('app.current_user_id', ..., true)` en la transacción. |
+| `api/app/main.py` | Incluye el router de alertas. |
+| `api/app/models/__init__.py` | Exporta `Alert`. |
+| `api/requirements.txt` | `geoalchemy2==0.21.0`. |
+| `api/tests/test_migrations.py` | Verifica geografía, índices, RLS y que la política `SELECT` no dependa del estado. |
+
+#### 2.5.1 Esquema y políticas
+
+Columnas: `id uuid PK`, `user_id uuid FK → users(id) ON DELETE CASCADE`, `kind varchar(24)` con CHECK en `accidente|obra|cierre|clima|otro`, `description varchar(500)`, `location geography(Point,4326)`, `radius_m integer DEFAULT 500 CHECK 50..5000`, `created_at timestamptz DEFAULT now()`, `expires_at timestamptz`, `is_active boolean DEFAULT true`.
+
+Índices: GiST sobre `location`, índice en `user_id`, índice en `(is_active, expires_at)`.
+
+```sql
+ALTER TABLE alerts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE alerts FORCE ROW LEVEL SECURITY;
+
+CREATE POLICY alerts_select ON alerts FOR SELECT TO sentinel_app
+  USING ((nullif(current_setting('app.current_user_id', true), ''))::uuid IS NOT NULL);
+CREATE POLICY alerts_insert ON alerts FOR INSERT TO sentinel_app
+  WITH CHECK (user_id = (nullif(current_setting('app.current_user_id', true), ''))::uuid);
+CREATE POLICY alerts_update ON alerts FOR UPDATE TO sentinel_app
+  USING (user_id = (nullif(current_setting('app.current_user_id', true), ''))::uuid)
+  WITH CHECK (user_id = (nullif(current_setting('app.current_user_id', true), ''))::uuid);
+CREATE POLICY alerts_delete ON alerts FOR DELETE TO sentinel_app
+  USING (user_id = (nullif(current_setting('app.current_user_id', true), ''))::uuid
+         AND is_active AND expires_at > now());
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON alerts TO sentinel_app;
+```
+
+`nullif(..., '')` es necesario porque, al cerrar la transacción, Postgres deja el GUC en cadena vacía en lugar de `NULL`; sin eso, el cast a `uuid` fallaría. Sin contexto de usuario la política `SELECT` devuelve cero filas: **fail-closed**.
+
+#### 2.5.2 Por qué la vigencia salió de la política `SELECT`
+
+La política original era `is_active AND expires_at > now()`. Eso impedía vencer o desactivar una alerta con `UPDATE`: PostgreSQL reaplica la política de `SELECT` a la **fila nueva**, así que la operación abortaba con `new row violates row-level security policy`. Lo mismo pasaba con `INSERT ... RETURNING` de una fila vencida.
+
+Se agregó `0003_alertas_visibilidad`, que deja la política `SELECT` solo con el contexto de usuario, y se movieron `is_active` y `expires_at > now()` al `WHERE` de `buscar_cercanas`. RLS sigue impidiendo leer sin sesión y tocar filas ajenas; el estado se filtra en la capa de consulta.
+
+Consecuencia a cuidar: **toda lectura nueva de `alerts` debe usar el mismo filtro**. Hoy hay una sola ruta de lectura y está cubierta por tests.
+
+#### 2.5.3 Verificación
+
+```text
+36 passed, 32 deselected       # unitarios
+32 passed, 36 deselected       # integración (PostGIS + RLS)
+alembic check → No new upgrade operations detected
+docker compose --profile tools config -q → exit 0
+/ready → {"status":"ok","checks":{"database":true,"postgis":true,"redis":true}}
+```
+
+Prueba en vivo con la API levantada:
+
+```text
+registro: 201
+crear alerta: 201 → id, kind, description, latitude, longitude, radius_m, created_at, expires_at
+X-Content-Type-Options: nosniff
+cercanas: 1 | distancia_m: 0.0
+borrar: 204
+sin token: 401
+```
+
+Casos cubiertos por la suite: orden por distancia, búsqueda a 100 m vs 20 km, alertas vencidas y desactivadas invisibles, usuario B no puede borrar la de A, inserción con `user_id` forjado rechazada, sesión sin contexto RLS devuelve cero filas, y `upgrade`/`downgrade` completos en `sentinel_test`.
+
 ---
 
 ## 3. Estado actual del repositorio y del entorno
 
 | Ítem | Valor |
 |---|---|
-| `origin/main` | `6c46f3c` |
-| `main` local | Sincronizado, árbol limpio |
-| Ramas mergeadas en remoto | `hito-1` (`c0cb410`), `hito-1-auth` (`41dc177`) |
-| PRs propios | #8 y #9, ambos mergeados con CI verde |
-| PRs de Dependabot | 7 abiertos (#1 a #7), para Fase 5 |
-| Servicios Docker | `api`, `postgres`, `redis` healthy |
-| Base real | `redalerta`, tabla `users` propiedad de `sentinel_migrator` |
+| `origin/main` | `fcf4b16` |
+| `main` local | 2 commits de documentación adelante de `origin/main`, sin publicar |
+| Ramas locales | `main` y `respaldo-main-local` (respaldo previo al rebase) |
+| Ramas remotas | `main` y 7 ramas de Dependabot |
+| Ramas mergeadas eliminadas | `hito-1`, `hito-1-auth`, `hito-1-fase-3`, `chore/rename-sentinel` |
+| PRs propios | #8, #9 y el de Fase 3, mergeados con CI verde |
+| PRs de Dependabot | 7 abiertos, para Fase 5 |
+| Servicios Docker | `api`, `postgres`, `redis`; apagados al cierre, volúmenes conservados |
+| Base real | `redalerta`, tablas `users` y `alerts` propiedad de `sentinel_migrator` |
 | Base de tests | `sentinel_test`, descartable, con PostGIS |
-| Migración actual | `0001_usuarios (head)` |
+| Migración actual | `0003_alertas_visibilidad (head)` |
 
 No se hizo `push --force`, no se borraron volúmenes, no se ejecutó `docker compose down -v`, no se hizo `DROP DATABASE` y no se mergeó ningún PR de Dependabot.
 
@@ -258,6 +355,10 @@ No se hizo `push --force`, no se borraron volúmenes, no se ejecutó `docker com
 16. **No tocar Flutter** hasta que haya proyecto y SDK.
 17. **No actualizar README/AGENTS.md salvo en Fase 6** (la excepción ya ejecutada fue `d455b9c`).
 18. **No hacer push sin permiso explícito** y no mergear sin CI verde.
+19. **RLS separado del estado:** las políticas controlan autenticación y ownership; `is_active` y `expires_at` se filtran en la consulta (`0003_alertas_visibilidad`). No volver a meter el estado en la política `SELECT`: rompe los `UPDATE` que vencen o desactivan una alerta.
+20. **GUC con `nullif`:** las políticas RLS usan `(nullif(current_setting('app.current_user_id', true), ''))::uuid`. Al cerrar la transacción el GUC queda en `''`, y sin `nullif` el cast a `uuid` falla.
+21. **Contexto RLS transaccional:** `get_current_user` fija el usuario con `set_config(..., true)`. No reemplazar por un `SET` de sesión: el contexto debe morir con la transacción.
+22. **GeoAlchemy2 fijado:** `geoalchemy2==0.21.0`, sin `shapely` (no se usa en el código).
 
 ---
 
@@ -312,6 +413,9 @@ Nunca `docker compose down -v`.
 | `TestClient(app, client=("ip", puerto))` falló | Starlette 0.41.3 no acepta `client=` | El test de lockout reinicia el límite en memoria (`reset_rate_limits()`) para simular otra IP; el contador de la cuenta sigue en Redis. |
 | Docker Desktop apagado al retomar | Reinicio de la máquina | Se esperó a que el daemon respondiera antes de construir. |
 | `psql` no interpola variables dentro de `DO $$ ... $$` | Limitación de psql | `format(..., %L)` + `\gexec` en `02-migrator-role.sh`. |
+| `UPDATE` de una alerta a vencida o inactiva fallaba con `new row violates row-level security policy` | Postgres reaplica la política de `SELECT` a la fila nueva del `UPDATE` | Migración `0003_alertas_visibilidad`: la política `SELECT` solo exige contexto y el estado se filtra en la consulta. |
+| `INSERT ... RETURNING` de una alerta vencida fallaba por RLS | `RETURNING` exige que la fila nueva sea visible según la política `SELECT` | Los tests preparan filas vencidas con `INSERT` sin `RETURNING`; el caso válido se cubre por la API. |
+| El cast `current_setting(...)::uuid` fallaba tras cerrar la transacción | El GUC queda en `''`, no en `NULL` | `nullif(current_setting('app.current_user_id', true), '')` en las cuatro políticas. |
 
 ---
 
@@ -319,58 +423,44 @@ Nunca `docker compose down -v`.
 
 | Pendiente | Fase |
 |---|---|
-| 7 PRs de Dependabot (psycopg 3.3.9, redis 8.2.0, pydantic-settings 2.16.3, pytest 9.2.0, uvicorn 0.54.0, actions/checkout 7, setup-python 7) | 5 |
+| 7 PRs de Dependabot (psycopg 3.3.9, redis 8.2.1, pydantic-settings 2.16.3, pytest 9.2.0, uvicorn 0.54.0, actions/checkout 7, setup-python 7) | 5 |
 | Instalar `ruff` y hacer que `pip-audit` sea bloqueante (16 avisos actuales) | 5 |
-| Actualizar README y `AGENTS.md` con auth, sesiones, lockout y el rate limit en memoria | 6 |
+| Actualizar README y `AGENTS.md` con auth, sesiones, lockout, alertas y el rate limit en memoria | 6 |
+| Regenerar `docs/INFORME_HITO1.pdf` tras las actualizaciones del informe | 6 |
+| `POST /alerts` usa el límite genérico de 120/min por IP; definir uno propio | 6 |
+| Toda lectura nueva de `alerts` debe replicar el filtro `is_active AND expires_at > now()` | 6 |
+| La política `DELETE` exige alerta activa y vigente; si el dueño debe poder limpiar vencidas, ajustarla | 6 |
+| Publicar los 2 commits de documentación que están solo en `main` local | Decisión del usuario |
 | Rama principal sin protección (GitHub mostró el aviso; es opcional) | 7 |
 | Servicio `migrate` de desarrollo lleva `DATABASE_URL` y `TEST_MIGRATION_DATABASE_URL` para correr la suite; en producción debe llevar solo la URL DDL | 7 |
 | Rate limit por IP en memoria y por proceso | 6 |
-| Borrar ramas ya mergeadas `hito-1` y `hito-1-auth` | Cuando el usuario lo autorice |
 
 ---
 
-## 8. Fase 3 — Plan propuesto (pendiente de aprobación)
+## 8. Fase 3 — Implementada
 
-**No se escribió código de esta fase.** Es el próximo paso cuando el usuario diga `continuar`.
+La Fase 3 se implementó, mergeó y verificó. Esta sección resume lo que quedó en `main` y las diferencias con el plan original.
 
 ### 8.1 Dependencia
 
 ```text
-geoalchemy2[shapely]==0.21.0
+geoalchemy2==0.21.0
 ```
 
-Versión verificada en PyPI: `0.21.0`, Python ≥ 3.10, compatible con SQLAlchemy ≥ 1.4. Permite mapear `geography(Point,4326)` de forma tipada y evita mezclar SQL crudo.
+Se fijó sin el extra `shapely`: el código no usa geometrías de Shapely, solo WKT y funciones de PostGIS.
 
-### 8.2 Migración `0002_alertas.py`
+### 8.2 Migraciones
 
-Columnas: `id uuid PK`, `user_id uuid FK → users(id) ON DELETE CASCADE`, `kind varchar(24)` con CHECK en `accidente|obra|cierre|clima|otro`, `description varchar(500)`, `location geography(Point,4326)`, `radius_m integer DEFAULT 500 CHECK 50..5000`, `created_at timestamptz DEFAULT now()`, `expires_at timestamptz`, `is_active boolean DEFAULT true`.
+| Revisión | Contenido |
+|---|---|
+| `0002_alertas` | Tabla `alerts`, checks, índices (`location` GiST, `user_id`, `is_active`+`expires_at`), GRANT DML, RLS `ENABLE` + `FORCE` y 4 políticas. |
+| `0003_alertas_visibilidad` | Reemplaza `alerts_select` para que no dependa de `is_active` ni `expires_at`. Tiene `downgrade`. |
 
-Índices: GiST sobre `location`, índice en `user_id`, índice en `(is_active, expires_at)`.
-
-RLS:
-
-```sql
-ALTER TABLE alerts ENABLE ROW LEVEL SECURITY;
-ALTER TABLE alerts FORCE ROW LEVEL SECURITY;
-
-CREATE POLICY alerts_select ON alerts FOR SELECT TO sentinel_app
-  USING (is_active AND expires_at > now());
-CREATE POLICY alerts_insert ON alerts FOR INSERT TO sentinel_app
-  WITH CHECK (user_id = current_setting('app.current_user_id', true)::uuid);
-CREATE POLICY alerts_update ON alerts FOR UPDATE TO sentinel_app
-  USING (user_id = current_setting('app.current_user_id', true)::uuid)
-  WITH CHECK (user_id = current_setting('app.current_user_id', true)::uuid);
-CREATE POLICY alerts_delete ON alerts FOR DELETE TO sentinel_app
-  USING (user_id = current_setting('app.current_user_id', true)::uuid);
-
-GRANT SELECT, INSERT, UPDATE, DELETE ON alerts TO sentinel_app;
-```
-
-Si falta el contexto, `current_setting(..., true)` devuelve NULL: **fail-closed**, no se ve ni se inserta nada.
+Ambas se aplicaron en `redalerta` y en `sentinel_test`; `alembic check` queda sin deriva.
 
 ### 8.3 Cambio en código existente
 
-Agregar a `get_current_user` en `api/app/dependencies.py`:
+`get_current_user` ejecuta:
 
 ```python
 session.execute(
@@ -378,51 +468,41 @@ session.execute(
 )
 ```
 
-Es el equivalente parametrizado a `SET LOCAL`: dura solo la transacción y no es DDL. Sin esto, RLS devolvería cero filas.
+Es el equivalente parametrizado a `SET LOCAL`: dura solo la transacción y no es DDL. Sin esto, RLS devuelve cero filas.
 
-### 8.4 Archivos nuevos
+### 8.4 Archivos
 
-| Archivo | Responsabilidad |
-|---|---|
-| `api/app/models/alert.py` | Modelo `Alert` con `Geography`. |
-| `api/app/schemas/alert.py` | `AlertCreate`, `AlertResponse`, `AlertNearbyResponse`. |
-| `api/app/services/alerts.py` | Crear, listar cercanas, borrar. |
-| `api/app/routers/alerts.py` | Endpoints. |
-| `api/migrations/versions/0002_alertas.py` | Migración. |
-| `api/tests/test_alert_schemas.py` | Unitarios. |
-| `api/tests/test_alerts.py` | Integración con PostGIS y RLS reales. |
-
-Modificados: `models/__init__.py`, `dependencies.py`, `main.py`, `requirements.txt`.
+Los archivos y sus responsabilidades están en la sección 2.5. No hay `TODO`, placeholders ni mocks sin tipar.
 
 ### 8.5 Endpoints
 
-- `POST /alerts` → 201. Body: `kind`, `description`, `latitude`, `longitude`, `radius_m`, `expires_at`.
-- `GET /alerts/nearby?lat=&lon=&radius_m=&limit=` → 200, ordenado por distancia, con `distance_m`. Usa `ST_DWithin` sobre `geography`.
-- `DELETE /alerts/{id}` → 204 si es propia; 404 si es ajena, inexistente, expirada o inactiva.
+| Endpoint | Respuesta |
+|---|---|
+| `POST /alerts` | 201 con `id`, `kind`, `description`, `latitude`, `longitude`, `radius_m`, `created_at`, `expires_at`. Requiere sesión. |
+| `GET /alerts/nearby?lat=&lon=&radius_m=&limit=` | 200, ordenado por distancia, con `distance_m`. Usa `ST_DWithin` sobre `geography`. |
+| `DELETE /alerts/{id}` | 204 si es propia; 404 si es ajena, inexistente, vencida o inactiva. |
 
 ### 8.6 Tests
 
-Unitarios: kind inválido, coordenadas fuera de rango, radio fuera de 50..5000, descripción corta, `expires_at` pasada o naive.
+- Unitarios: kind inválido, coordenadas fuera de rango, radio fuera de 50..5000, descripción corta, `expires_at` pasada, naive o mayor a 7 días.
+- Integración: creación; búsqueda a 100 m y a 20 km; orden por distancia; vencidas y desactivadas invisibles; usuario B no puede borrar la de A; `user_id` forjado rechazado; sesión sin contexto RLS devuelve cero filas; `upgrade`/`downgrade` en `sentinel_test`.
 
-Integración: crear alerta; búsqueda por radio (100 m vs 50 km); orden por distancia; expiradas invisibles; usuario B no puede borrar la de A; `user_id` forjado falla por `WITH CHECK`; sin contexto RLS → 0 filas; `upgrade`/`downgrade` en `sentinel_test`.
+### 8.7 Verificación y cierre
 
-### 8.7 Verificación y commit
-
-```powershell
-cmd /c 'docker compose run --rm --no-deps api python -m pytest -q 2>&1'
-cmd /c 'docker compose --profile migrate run --rm migrate python -m pytest -q -m integration 2>&1'
-cmd /c 'docker compose --profile migrate run --rm migrate alembic check 2>&1'
-docker compose config -q
+```text
+36 passed, 32 deselected       # unitarios
+32 passed, 36 deselected       # integración (PostGIS + RLS)
+alembic check → No new upgrade operations detected
 ```
 
-Commit: `feat(geo): agregar alertas PostGIS con RLS`. Luego push, PR, CI verde y merge.
+Cierre: PR mergeado con squash (`ed9b214`, `fcf4b16`), CI verde y rama local/remota eliminada.
 
-### 8.8 Riesgos
+### 8.8 Riesgos residuales
 
-- geoalchemy2 puede generar deriva en `alembic check`; se verifica antes de commitear.
+- Toda lectura nueva de `alerts` debe filtrar `is_active` y `expires_at > now()`, o mostrará alertas vencidas.
+- La política `DELETE` exige que la alerta esté activa y vigente: el dueño no puede borrar una vencida (devuelve 404).
 - `ST_DWithin` sobre `geography` usa esferoide; los tests usan márgenes amplios.
 - `FORCE RLS` también afecta al dueño de la tabla; no es problema porque solo corre DDL.
-- Si una ruta futura consulta alertas sin `get_current_user`, verá cero filas.
 
 ---
 
@@ -436,12 +516,12 @@ Actuá como Senior Backend Engineer + AppSec. Continuá el Hito 1 de Sentinel AP
 REPOSITORIO Y ESTADO
 - Repo: https://github.com/arielbri0723-design/sentinel-api-backend
 - Local: C:\Users\ariel\Downloads\red-alerta-hito0\red-alerta
-- Rama actual: main
-- Commit actual: 6c46f3c feat(auth): agregar registro, login y sesiones opacas
+- Rama actual: main (local, con 2 commits de documentación sin publicar)
+- Último commit en origin/main: fcf4b16 fix(geo): desacoplar la visibilidad de las alertas de su estado
 - Hito 0: terminado (38f3755 a b938a83). Historia completa del esqueleto y los 20 cambios iniciales en docs/INFORME_HITO1.md sección 2.1; no hace falta reconstruirla.
-- Fase 1 y Fase 2: terminadas, mergeadas y con CI verde (PR #8 y #9).
-- Fase 3: planeada en docs/INFORME_HITO1.md sección 8, NO iniciada.
-- Tests: 21 unitarios + 17 de integración verdes. alembic check limpio. /ready con database/postgis/redis en true.
+- Fases 1, 2 y 3: terminadas, mergeadas y con CI verde. Detalle en las secciones 2.2, 2.4 y 2.5 del informe.
+- Migración actual: 0003_alertas_visibilidad (head).
+- Tests: 36 unitarios + 32 de integración verdes. alembic check limpio. /ready con database/postgis/redis en true.
 - Docker Desktop puede estar apagado tras un reinicio: esperar a que el daemon responda antes de build.
 
 REGLAS INQUEBRANTABLES
@@ -461,6 +541,9 @@ DECISIONES YA FIJADAS
 - migrations/env.py ignora spatial_ref_sys, layer y topology en autogenerate.
 - Auth: Argon2id con hash señuelo, tokens opacos de 256 bits, solo SHA-256 en Redis, TTL 7 días, lockout 5/15 min con counter para todos los emails, 401 genérico con WWW-Authenticate.
 - Redis DB 15 para tests, DB 0 para la API.
+- Alertas: RLS controla autenticación y ownership; is_active y expires_at se filtran en la consulta (migración 0003). No moverlos a la política SELECT.
+- Políticas RLS: (nullif(current_setting('app.current_user_id', true), ''))::uuid.
+- geoalchemy2==0.21.0, sin shapely.
 - El middleware de rate limit por IP es en memoria y por proceso: no reemplazar en esta fase.
 
 COMANDOS QUE FUNCIONAN (PowerShell, usar cmd /c '... 2>&1')
@@ -481,14 +564,12 @@ ERRORES YA RESUELTOS (no repetir)
 - psql no interpola variables en DO $$: usar format(%L) + \gexec.
 - PowerShell marca Exit code 1 por stderr de Docker: envolver con cmd /c.
 
-TAREA SIGUIENTE: FASE 3 (solo si el usuario dice continuar)
-Implementar el plan de la sección 8 de docs/INFORME_HITO1.md:
-- Agregar geoalchemy2[shapely]==0.21.0.
-- Migración 0002_alertas con geography(Point,4326), índice GiST, RLS ENABLE + FORCE y policies con current_setting('app.current_user_id', true)::uuid.
-- Modelo Alert, schemas, servicio, router con POST /alerts, GET /alerts/nearby y DELETE /alerts/{id}.
-- Agregar set_config('app.current_user_id', id, true) a get_current_user.
-- Tests unitarios y de integración, incluyendo fail-closed de RLS y búsqueda por distancia.
-- Verificación completa, commit "feat(geo): agregar alertas PostGIS con RLS", push y PR con CI verde.
+TAREA SIGUIENTE
+No iniciar una fase nueva sin que el usuario lo indique. Pendientes conocidos (sección 7 del informe):
+- Fase 5: revisar y mergear los 7 PRs de Dependabot, instalar ruff y evaluar pip-audit bloqueante.
+- Fase 6: actualizar README y AGENTS.md, regenerar el PDF del informe, definir rate limit propio para POST /alerts.
+- Fase 7: endurecimiento para producción (protección de main, separar la URL DDL del servicio migrate).
+La Fase 4 no está detallada en este informe: si el usuario la menciona, pedir el alcance antes de codificar.
 
 Si algo es ambiguo, preguntar. Si es un detalle menor, elegir la opción más segura y anotarla para Fase 6.
 ~~~
