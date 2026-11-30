@@ -13,12 +13,12 @@ Todavía no incluye la app móvil.
   - **Fase 1:** capa de datos con SQLAlchemy 2.0 y Alembic, tabla `users`, roles separados para la API y las migraciones.
   - **Fase 2:** registro, login, logout y sesiones opacas en Redis, con Argon2id, lockout y rate limit.
   - **Fase 3:** alertas con `geography(Point,4326)`, búsqueda por cercanía y RLS de Postgres.
-- **Próximo:** Fase 5 (PRs #3 y #6, FastAPI/starlette por los 14 avisos de `pip-audit`, ruff) y Fase 7 (endurecimiento). La Fase 6 de documentación quedó cerrada.
+- **Próximo:** Fase 5 (FastAPI/starlette por los 14 avisos de `pip-audit`, ruff y `pip-audit` bloqueante) y Fase 7 (endurecimiento). Las dependencias quedaron al día y la Fase 6 está cerrada.
 - **CI:** `main` protegida con PR obligatorio y 3 checks estrictos (`pytest`, `integración`, `imagen Docker`).
 
 ## Tecnologías
 
-- Python 3.12 · FastAPI 0.115 · Pydantic Settings 2.16
+- Python 3.12 · FastAPI 0.115 · Uvicorn 0.54 · Pydantic Settings 2.16
 - SQLAlchemy 2.0 · Alembic 1.20 · psycopg 3.3 · GeoAlchemy2 0.21
 - PostgreSQL 16 con PostGIS 3.4 (`postgis/postgis:16-3.4`) y RLS
 - Redis 7 (persistencia AOF, con contraseña) para sesiones y lockout
@@ -214,7 +214,7 @@ docker compose up -d
 docker compose --profile migrate run --rm migrate python -m pytest -q -m integration
 ```
 
-Al cierre del Hito 1 la suite tiene **36 tests unitarios** y **43 de integración**.
+Al cierre del Hito 1 la suite tiene **37 tests unitarios** y **44 de integración**. Uno de los de integración levanta uvicorn real en un subproceso y valida `/health` y `/ready`.
 
 El comando `docker compose run --rm api python -m pytest -m integration` **no** sirve: la API no recibe `MIGRATION_DATABASE_URL` a propósito.
 
