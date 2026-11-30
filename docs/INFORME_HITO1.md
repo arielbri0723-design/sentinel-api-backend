@@ -3,7 +3,7 @@
 **Actualizado:** 30 de noviembre de 2026  
 **Repositorio:** https://github.com/arielbri0723-design/sentinel-api-backend  
 **Rama de trabajo:** `main` (sincronizada con `origin/main`)  
-**Último commit en `origin/main`:** `238db36 chore(deps): bump pytest from 8.3.4 to 9.2.0 in /api (#4)`  
+**Último commit funcional en `origin/main`:** `238db36 chore(deps): bump pytest from 8.3.4 to 9.2.0 in /api (#4)` (el HEAD puede incluir commits de documentación posteriores)  
 **Estado general:** Hito 0 cerrado; Hito 1 con Fases 1, 2 y 3 cerradas. Fase 6 (documentación) completada y Fase 5 parcialmente adelantada.  
 **Cobertura:** Hito 0 completo desde el esqueleto inicial (sección 2.1) y Fases 1, 2 y 3 del Hito 1. Los pendientes conocidos están en la sección 7.
 
@@ -322,12 +322,12 @@ Casos cubiertos por la suite: orden por distancia, búsqueda a 100 m vs 20 km, a
 
 | Ítem | Valor |
 |---|---|
-| `origin/main` | `238db36` |
+| `origin/main` (último commit funcional) | `238db36` |
 | `main` local | Sincronizada con `origin/main` |
 | Ramas locales | Solo `main` |
 | Ramas remotas | `main`, `dependabot/pip/api/redis-8.1.0` y `dependabot/pip/api/uvicorn-0.54.0` |
-| Ramas mergeadas eliminadas | `hito-1`, `hito-1-auth`, `hito-1-fase-3`, `chore/rename-sentinel`, `hito-1-cuota-dedupe` |
-| PRs propios | #8, #9, el de Fase 3 y #11, mergeados con CI verde |
+| Ramas mergeadas eliminadas | `hito-1`, `hito-1-auth`, `hito-1-fase-3`, `chore/rename-sentinel`, `hito-1-cuota-dedupe`, `docs/cierre-hito1` |
+| PRs propios | #8, #9, el de Fase 3, #11 y #12, mergeados con CI verde |
 | PRs de Dependabot | 5 mergeados (#1, #2, #4, #5, #7); #3 y #6 abiertos para Fase 5 |
 | Protección de `main` | PR obligatorio + 3 checks estrictos; force push y borrado bloqueados |
 | Seguridad | vulnerability alerts, Dependabot security updates, secret scanning y push protection activos |
@@ -548,7 +548,7 @@ REPOSITORIO Y ESTADO
 - Repo: https://github.com/arielbri0723-design/sentinel-api-backend
 - Local: C:\Users\ariel\Downloads\red-alerta-hito0\red-alerta
 - Rama actual: main (sincronizada con origin/main)
-- Último commit en origin/main: 238db36 chore(deps): bump pytest from 8.3.4 to 9.2.0 in /api (#4)
+- Último commit funcional en origin/main: 238db36 chore(deps): bump pytest from 8.3.4 to 9.2.0 in /api (#4); el HEAD incluye el cierre de documentación (#12)
 - Hito 0: terminado (38f3755 a b938a83). Historia completa del esqueleto y los 20 cambios iniciales en docs/INFORME_HITO1.md sección 2.1; no hace falta reconstruirla.
 - Fases 1, 2 y 3: terminadas, mergeadas y con CI verde. Detalle en las secciones 2.2, 2.4 y 2.5 del informe.
 - Fase 6 (documentación): completada; README, AGENTS.md, informe y PDF actualizados.
