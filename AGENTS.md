@@ -1,19 +1,27 @@
 # Sentinel API — contexto del proyecto
 
 Backend de una red de alertas para conductores. Proyecto personal de aprendizaje:
-está en desarrollo y todavía no incluye las funciones de alertas ni la app móvil.
+está en desarrollo; ya incluye autenticación y alertas geolocalizadas, pero no la app móvil.
 
 ## Stack
 
 - Python 3.12, FastAPI, Uvicorn, Pydantic Settings
-- PostgreSQL 16 + PostGIS 3.4 (`postgis/postgis:16-3.4`)
-- Redis 7 con contraseña y persistencia AOF
+- PostgreSQL 16 + PostGIS 3.4 (`postgis/postgis:16-3.4`), GeoAlchemy2 0.21, RLS
+- Redis 7 con contraseña y persistencia AOF: sesiones, lockout y rate limit
+- SQLAlchemy 2.0, Alembic, psycopg 3.2, Argon2id (`pwdlib`)
 - Docker Compose, pytest, HTTPX
 
 ## Estado
 
 - Hito 0 (completado): infraestructura, API con `/health` y `/ready`, tests y CI.
-- Próximo, Hito 1: usuarios, crear alertas y consultar alertas cercanas con PostGIS.
+- Hito 1: Fases 1 a 3 completadas y mergeadas en `main`.
+  - Fase 1: Alembic, tabla `users`, roles separados para API y migraciones.
+  - Fase 2: registro, login, logout y sesiones opacas en Redis.
+  - Fase 3: alertas con PostGIS, consulta por cercanía y RLS.
+  - Adelanto de Fase 6: cuota de publicación por cuenta (3/min, 10/h) y
+    deduplicación de duplicados cercanos (100 m / 30 min).
+- Pendiente: Fase 5 (dependencias y ruff), Fase 6 (documentación y rate limit de alertas), Fase 7 (endurecimiento).
+- Detalle completo y prompt de traspaso: `docs/INFORME_HITO1.md`.
 
 ## Comandos
 
@@ -26,7 +34,7 @@ docker compose run --rm --no-deps api python -m pytest -q
 
 # tests de integración (requieren Postgres y Redis arriba)
 docker compose up -d
-docker compose run --rm api python -m pytest -q -m integration
+docker compose --profile migrate run --rm migrate python -m pytest -q -m integration
 
 # estado y logs
 docker compose ps
@@ -40,6 +48,12 @@ docker compose logs -f api
 - Mantener las dependencias pinneadas en `api/requirements.txt`.
 - Los tests de integración llevan el marker `integration` y no corren por defecto.
 - `/docs`, `/redoc` y `/openapi.json` están desactivados a propósito.
+- RLS controla autenticación y ownership; `is_active` y `expires_at` se filtran en la consulta. No mover ese filtro a la política `SELECT`.
+- Toda lectura nueva de `alerts` debe incluir `is_active` y `expires_at > now()`.
+- `POST /alerts` pasa por `_verificar_publicacion` (`api/app/routers/alerts.py`): deduplica primero y cobra cupo después. Ese orden es deliberado; invertirlo quema cupo en un doble toque y corre la consulta de duplicado sin el GUC de RLS.
+- `existe_similar` no filtra por `is_active` a propósito: desactivar y republicar sería el bypass obvio.
+- La cuota vive en `api/app/limits.py` con constantes de módulo, igual que `sessions.py`. No la muevas a `Settings` sin un commit aparte.
+- `SessionLocal` usa `expire_on_commit=False` porque los servicios hacen `commit()` dentro de la transacción donde RLS fijó el GUC. Es un requisito de RLS, no una preferencia de rendimiento.
 
 ## Entorno y datos (importante)
 
