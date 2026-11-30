@@ -290,6 +290,8 @@ Se agregó `0003_alertas_visibilidad`, que deja la política `SELECT` solo con e
 
 Consecuencia a cuidar: **toda lectura nueva de `alerts` debe usar el mismo filtro**. Hoy hay una sola ruta de lectura y está cubierta por tests.
 
+`crear_alerta` y `eliminar_alerta` hacen `commit()` dentro del servicio, lo que cierra la transacción donde `get_current_user` fijó el GUC. Funciona porque `SessionLocal` usa `expire_on_commit=False`: los atributos ya cargados se leen sin disparar un `SELECT` de refresco, que volvería sin filas por RLS. Ese flag es un requisito de RLS, no una preferencia de rendimiento.
+
 #### 2.5.3 Verificación
 
 ```text
@@ -427,7 +429,11 @@ Nunca `docker compose down -v`.
 | Instalar `ruff` y hacer que `pip-audit` sea bloqueante (16 avisos actuales) | 5 |
 | Actualizar README y `AGENTS.md` con auth, sesiones, lockout, alertas y el rate limit en memoria | 6 |
 | Regenerar `docs/INFORME_HITO1.pdf` tras las actualizaciones del informe | 6 |
-| `POST /alerts` usa el límite genérico de 120/min por IP; definir uno propio | 6 |
+| `POST /alerts` ya tiene cuota por usuario (3/min, 10/h) y deduplicación (100 m / 30 min); falta documentarlo en README y `AGENTS.md` | 6 |
+| La cuota usa ventana fija: el cupo del minuto puede consumirse en dos ráfagas consecutivas | 6 |
+| El chequeo de duplicado y el `INSERT` no son atómicos; dos peticiones idénticas simultáneas pueden pasar ambas | 6 |
+| Si el `INSERT` falla después de consumir cupo, la unidad queda consumida | 6 |
+| `test_alertas_ordenadas_por_distancia` depende de que `DEDUP_RADIO_M` siga por debajo de 111 m | 6 |
 | Toda lectura nueva de `alerts` debe replicar el filtro `is_active AND expires_at > now()` | 6 |
 | La política `DELETE` exige alerta activa y vigente; si el dueño debe poder limpiar vencidas, ajustarla | 6 |
 | Publicar los 2 commits de documentación que están solo en `main` local | Decisión del usuario |
@@ -486,12 +492,13 @@ Los archivos y sus responsabilidades están en la sección 2.5. No hay `TODO`, p
 
 - Unitarios: kind inválido, coordenadas fuera de rango, radio fuera de 50..5000, descripción corta, `expires_at` pasada, naive o mayor a 7 días.
 - Integración: creación; búsqueda a 100 m y a 20 km; orden por distancia; vencidas y desactivadas invisibles; usuario B no puede borrar la de A; `user_id` forjado rechazado; sesión sin contexto RLS devuelve cero filas; `upgrade`/`downgrade` en `sentinel_test`.
+- Integración de cuota y dedup: cuarta alerta en el mismo minuto da 429 con `Retry-After`; límite por hora; dos usuarios no comparten cupo; el cupo se repone al cerrarse la ventana; duplicado a 100 m y 30 min da 409; misma categoría lejos, otra categoría en el mismo punto y duplicado fuera de la ventana dan 201; un duplicado no consume cupo; `GET /alerts/nearby` y `DELETE` no consumen cupo; sin token no se consume cupo.
 
 ### 8.7 Verificación y cierre
 
 ```text
-36 passed, 32 deselected       # unitarios
-32 passed, 36 deselected       # integración (PostGIS + RLS)
+36 passed, 43 deselected       # unitarios
+43 passed, 36 deselected       # integración (PostGIS + RLS + cuota/dedup)
 alembic check → No new upgrade operations detected
 ```
 
@@ -503,6 +510,19 @@ Cierre: PR mergeado con squash (`ed9b214`, `fcf4b16`), CI verde y rama local/rem
 - La política `DELETE` exige que la alerta esté activa y vigente: el dueño no puede borrar una vencida (devuelve 404).
 - `ST_DWithin` sobre `geography` usa esferoide; los tests usan márgenes amplios.
 - `FORCE RLS` también afecta al dueño de la tabla; no es problema porque solo corre DDL.
+
+### 8.9 Cuota y deduplicación de publicación (adelanto de Fase 6)
+
+`POST /alerts` ahora pasa por `_verificar_publicacion`, que deduplica primero y cobra cupo después. El orden importa: un doble toque no gasta cupo, y la consulta de duplicado necesita el GUC de RLS que fija `get_current_user` en la misma transacción.
+
+| Archivo | Contenido |
+|---|---|
+| `api/app/limits.py` | Cuota por usuario en Redis con un script Lua atómico: 3/min y 10/h, ventana fija, `Retry-After` desde el `TTL`. |
+| `api/app/services/alerts.py` | `existe_similar` (100 m / 30 min, sin filtrar `is_active`), punto WKT en formato fijo y desempate por `created_at` en el orden por distancia. |
+| `api/app/routers/alerts.py` | Dependencia `_verificar_publicacion`: 409 si hay duplicado, 429 con `Retry-After` si no hay cupo. |
+| `api/tests/test_alert_limits.py` | 11 tests de integración contra PostGIS y Redis DB 15. |
+
+Decisiones: la cuota usa constantes de módulo como `sessions.py`, no `Settings`; el 409 no devuelve el `id` de la alerta existente para no convertirse en oráculo de enumeración; el chequeo de duplicado y el `INSERT` no son atómicos y se acepta la ventana de milisegundos.
 
 ---
 

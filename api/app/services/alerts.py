@@ -7,6 +7,7 @@ Postgres rechazaría el `UPDATE` que la vence o la desactiva.
 
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 
 from geoalchemy2 import Geography, Geometry
 from geoalchemy2.elements import WKTElement
@@ -15,6 +16,9 @@ from sqlalchemy.orm import Session
 
 from ..models.alert import Alert
 from ..schemas.alert import AlertCreate
+
+DEDUP_RADIO_M = 100
+DEDUP_VENTANA_MIN = 30
 
 
 @dataclass(frozen=True)
@@ -53,7 +57,10 @@ def crear_alerta(
         kind=datos.kind,
         description=datos.description,
         location=WKTElement(
-            f"POINT({datos.longitude} {datos.latitude})",
+            # Punto fijo: `str(float)` puede emitir notación científica
+            # (`1e-05`), que no forma parte del estándar WKT. Nueve decimales
+            # son ~0,1 mm en el ecuador.
+            f"POINT({datos.longitude:.9f} {datos.latitude:.9f})",
             srid=4326,
         ),
         radius_m=datos.radius_m,
@@ -90,7 +97,7 @@ def buscar_cercanas(
             Alert.expires_at > func.now(),
             func.ST_DWithin(Alert.location, punto, radius_m),
         )
-        .order_by(distancia)
+        .order_by(distancia, Alert.created_at.desc())
         .limit(limit)
     ).all()
 
@@ -105,3 +112,37 @@ def eliminar_alerta(session: Session, alerta_id: uuid.UUID) -> bool:
     resultado = session.execute(delete(Alert).where(Alert.id == alerta_id))
     session.commit()
     return resultado.rowcount > 0
+
+
+def existe_similar(
+    session: Session,
+    usuario_id: uuid.UUID,
+    kind: str,
+    latitude: float,
+    longitude: float,
+    radio_m: int = DEDUP_RADIO_M,
+    ventana_min: int = DEDUP_VENTANA_MIN,
+) -> bool:
+    """True si el mismo usuario publicó esa categoría cerca, hace poco.
+
+    No filtra por `is_active` a propósito: si lo hiciera, desactivar una
+    alerta y volver a publicarla sería el bypass más obvio. La contra es que
+    una alerta vencida hace cinco minutos todavía bloquea un duplicado
+    durante el resto de la ventana.
+    """
+    desde = datetime.now(timezone.utc) - timedelta(minutes=ventana_min)
+    fila = session.execute(
+        select(Alert.id)
+        .where(
+            Alert.user_id == usuario_id,
+            Alert.kind == kind,
+            Alert.created_at > desde,
+            func.ST_DWithin(
+                Alert.location,
+                _punto(latitude, longitude),
+                radio_m,
+            ),
+        )
+        .limit(1)
+    ).first()
+    return fila is not None
