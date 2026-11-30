@@ -1,10 +1,10 @@
 # Informe del Hito 1 — Sentinel API Backend
 
-**Actualizado:** 29 de noviembre de 2026  
+**Actualizado:** 30 de noviembre de 2026  
 **Repositorio:** https://github.com/arielbri0723-design/sentinel-api-backend  
-**Rama de trabajo:** `main` (local, con 2 commits de documentación sin publicar)  
-**Último commit funcional en `origin/main`:** `fcf4b16 fix(geo): desacoplar la visibilidad de las alertas de su estado`  
-**Estado general:** Hito 0 cerrado; Hito 1 completado hasta la Fase 3 (alertas PostGIS con RLS).  
+**Rama de trabajo:** `main` (sincronizada con `origin/main`)  
+**Último commit funcional en `origin/main`:** `238db36 chore(deps): bump pytest from 8.3.4 to 9.2.0 in /api (#4)` (el HEAD puede incluir commits de documentación posteriores)  
+**Estado general:** Hito 0 cerrado; Hito 1 con Fases 1, 2 y 3 cerradas. Fase 6 (documentación) completada y Fase 5 parcialmente adelantada.  
 **Cobertura:** Hito 0 completo desde el esqueleto inicial (sección 2.1) y Fases 1, 2 y 3 del Hito 1. Los pendientes conocidos están en la sección 7.
 
 Este documento resume desde el comienzo hasta hoy: qué se hizo, por qué, qué decisiones quedaron fijadas, qué comandos se ejecutaron, qué incidentes ocurrieron y qué sigue. Está pensado para que pueda entregarse a otro agente sin pérdida de contexto.
@@ -19,18 +19,19 @@ Este documento resume desde el comienzo hasta hoy: qué se hizo, por qué, qué 
 | Fase 1 — Base de datos y usuarios | Completada | `49c1457` | #8 | Verde |
 | Fase 2 — Autenticación y sesiones | Completada | `6c46f3c` | #9 | Verde |
 | Fase 3 — Alertas con PostGIS y RLS | Completada | `ed9b214` + `fcf4b16` | Mergeado (squash) | Verde |
-| Fase 5 — ruff / pip-audit / Dependabot | Pendiente | — | — | — |
-| Fase 6 — Documentación final | Pendiente | — | — | — |
+| Adelanto Fase 6 — cuota y deduplicación | Completada | `f07a8de` | #11 | Verde |
+| Fase 5 — ruff / pip-audit / Dependabot | Parcial | `3a3cbbe`, `5ddc4c3`, `1062ee8`, `180d167`, `238db36` | #1, #2, #4, #5, #7 | Verde |
+| Fase 6 — Documentación final | Completada (README, AGENTS y PDF) | — | — | — |
 | Fase 7 — Endurecimiento / producción | Pendiente | — | — | — |
 
 Resultados de tests al cierre:
 
 - **36 tests unitarios** verdes.
-- **32 tests de integración** verdes.
+- **43 tests de integración** verdes.
 - `alembic check`: sin operaciones pendientes.
 - `/health` y `/ready`: 200, con `database`, `postgis` y `redis` en `true`.
 - `docker compose config -q`: OK.
-- `pip-audit`: 16 avisos conocidos de la línea base (`pytest 8.3.4`, `starlette 0.41.3`). No agregaron avisos las dependencias nuevas.
+- `pip-audit` (30/11): **14 avisos**, todos en `starlette 0.41.3`; corregirlos exige subir FastAPI, no solo Starlette. `pytest 9.2.0` cerró la alerta CVE-2025-71176.
 
 > El PR de la Fase 3 se integró con squash, por eso los commits locales `e4db557` y `e3e5c20` aparecen en `origin/main` como `ed9b214` y `fcf4b16`. El contenido es idéntico.
 
@@ -129,8 +130,8 @@ Decisiones del esqueleto que se mantuvieron: sin documentación pública, endpoi
 #### 2.1.7 Cierre del Hito 0 (`b938a83`, 25 de noviembre)
 
 - `pip-audit` quedó como paso **informativo** porque las versiones fijadas tienen avisos conocidos; hacerlo bloqueante exigía subir FastAPI y pytest.
-- Dependabot activo con actualizaciones semanales. Esos 7 PRs se dejaron abiertos para la Fase 5.
-- Línea base de vulnerabilidades: **16 avisos** en `pytest 8.3.4` y `starlette 0.41.3`.
+- Dependabot activo con actualizaciones semanales. En ese momento los 7 PRs quedaron abiertos para la Fase 5.
+- Línea base de vulnerabilidades al cierre del Hito 0: **16 avisos** en `pytest 8.3.4` y `starlette 0.41.3`. Al 30/11 quedan 14, todos en `starlette 0.41.3`.
 - Chequeo final: `/health` → `200 {"status":"ok"}`; `/ready` → `200` con `database`, `postgis` y `redis` en `true`; 7 unitarios y 5 de integración verdes; `docker compose config -q` → OK.
 
 #### 2.1.8 Estado del Hito 0 al iniciar el Hito 1
@@ -224,7 +225,7 @@ Archivos modificados:
 
 **Commits locales:** `e4db557 feat(geo): agregar alertas PostGIS con RLS` y `e3e5c20 fix(geo): desacoplar la visibilidad de las alertas de su estado`  
 **Merge en `origin/main`:** `ed9b214` y `fcf4b16` (PR mergeado con squash, CI verde)  
-**Tests:** 36 unitarios + 32 de integración.
+**Tests:** 36 unitarios + 43 de integración (32 al cerrar la Fase 3; 43 tras sumar cuota y deduplicación).
 
 Decisiones de diseño:
 
@@ -321,19 +322,21 @@ Casos cubiertos por la suite: orden por distancia, búsqueda a 100 m vs 20 km, a
 
 | Ítem | Valor |
 |---|---|
-| `origin/main` | `fcf4b16` |
-| `main` local | 2 commits de documentación adelante de `origin/main`, sin publicar |
-| Ramas locales | `main` y `respaldo-main-local` (respaldo previo al rebase) |
-| Ramas remotas | `main` y 7 ramas de Dependabot |
-| Ramas mergeadas eliminadas | `hito-1`, `hito-1-auth`, `hito-1-fase-3`, `chore/rename-sentinel` |
-| PRs propios | #8, #9 y el de Fase 3, mergeados con CI verde |
-| PRs de Dependabot | 7 abiertos, para Fase 5 |
+| `origin/main` (último commit funcional) | `238db36` |
+| `main` local | Sincronizada con `origin/main` |
+| Ramas locales | Solo `main` |
+| Ramas remotas | `main`, `dependabot/pip/api/redis-8.1.0` y `dependabot/pip/api/uvicorn-0.54.0` |
+| Ramas mergeadas eliminadas | `hito-1`, `hito-1-auth`, `hito-1-fase-3`, `chore/rename-sentinel`, `hito-1-cuota-dedupe`, `docs/cierre-hito1` |
+| PRs propios | Fases 1, 2 y 3, cuota/deduplicación y documentación, mergeados con CI verde |
+| PRs de Dependabot | 5 mergeados (#1, #2, #4, #5, #7); #3 y #6 abiertos para Fase 5 |
+| Protección de `main` | PR obligatorio + 3 checks estrictos; force push y borrado bloqueados |
+| Seguridad | vulnerability alerts, Dependabot security updates, secret scanning y push protection activos |
 | Servicios Docker | `api`, `postgres`, `redis`; apagados al cierre, volúmenes conservados |
 | Base real | `redalerta`, tablas `users` y `alerts` propiedad de `sentinel_migrator` |
 | Base de tests | `sentinel_test`, descartable, con PostGIS |
 | Migración actual | `0003_alertas_visibilidad (head)` |
 
-No se hizo `push --force`, no se borraron volúmenes, no se ejecutó `docker compose down -v`, no se hizo `DROP DATABASE` y no se mergeó ningún PR de Dependabot.
+No se hizo `push --force`, no se borraron volúmenes, no se ejecutó `docker compose down -v` ni `DROP DATABASE`. Los merges de Dependabot se hicieron por PR y con CI verde.
 
 ---
 
@@ -355,7 +358,7 @@ No se hizo `push --force`, no se borraron volúmenes, no se ejecutó `docker com
 14. **Sin `TODO`, placeholders vacíos, mocks sin tipar ni valores mágicos.**
 15. **Nunca commitear `.env` ni imprimir claves.** `.env` está en `.gitignore`.
 16. **No tocar Flutter** hasta que haya proyecto y SDK.
-17. **No actualizar README/AGENTS.md salvo en Fase 6** (la excepción ya ejecutada fue `d455b9c`).
+17. **README/AGENTS.md se actualizan al cerrar una fase de documentación**, no en cada cambio de código.
 18. **No hacer push sin permiso explícito** y no mergear sin CI verde.
 19. **RLS separado del estado:** las políticas controlan autenticación y ownership; `is_active` y `expires_at` se filtran en la consulta (`0003_alertas_visibilidad`). No volver a meter el estado en la política `SELECT`: rompe los `UPDATE` que vencen o desactivan una alerta.
 20. **GUC con `nullif`:** las políticas RLS usan `(nullif(current_setting('app.current_user_id', true), ''))::uuid`. Al cerrar la transacción el GUC queda en `''`, y sin `nullif` el cast a `uuid` falla.
@@ -423,23 +426,29 @@ Nunca `docker compose down -v`.
 
 ## 7. Riesgos y pendientes
 
+### 7.1 Completado el 30 de noviembre
+
+- PR #11 (cuota y deduplicación) mergeado con squash (`f07a8de`) y CI verde.
+- `main` protegida: PR obligatorio, `pytest`, `integración` e `imagen Docker` estrictos, sin force push ni borrado.
+- Vulnerability alerts, Dependabot security updates, secret scanning y push protection activos.
+- 5 PRs de Dependabot mergeados: #1, #2, #4, #5 y #7.
+- README, `AGENTS.md` e informe actualizados; PDF regenerado.
+
+### 7.2 Pendientes
+
 | Pendiente | Fase |
 |---|---|
-| 7 PRs de Dependabot (psycopg 3.3.9, redis 8.2.1, pydantic-settings 2.16.3, pytest 9.2.0, uvicorn 0.54.0, actions/checkout 7, setup-python 7) | 5 |
-| Instalar `ruff` y hacer que `pip-audit` sea bloqueante (16 avisos actuales) | 5 |
-| Actualizar README y `AGENTS.md` con auth, sesiones, lockout, alertas y el rate limit en memoria | 6 |
-| Regenerar `docs/INFORME_HITO1.pdf` tras las actualizaciones del informe | 6 |
-| `POST /alerts` ya tiene cuota por usuario (3/min, 10/h) y deduplicación (100 m / 30 min); falta documentarlo en README y `AGENTS.md` | 6 |
+| PR #3 (`uvicorn` 0.34 → 0.54) y #6 (`redis` 5.2.1 → 8.2.0) | 5 |
+| 14 avisos de `pip-audit`, todos en `starlette 0.41.3`; requiere subir FastAPI | 5 |
+| Instalar `ruff` y hacer `pip-audit` bloqueante | 5 |
 | La cuota usa ventana fija: el cupo del minuto puede consumirse en dos ráfagas consecutivas | 6 |
 | El chequeo de duplicado y el `INSERT` no son atómicos; dos peticiones idénticas simultáneas pueden pasar ambas | 6 |
 | Si el `INSERT` falla después de consumir cupo, la unidad queda consumida | 6 |
 | `test_alertas_ordenadas_por_distancia` depende de que `DEDUP_RADIO_M` siga por debajo de 111 m | 6 |
-| Toda lectura nueva de `alerts` debe replicar el filtro `is_active AND expires_at > now()` | 6 |
-| La política `DELETE` exige alerta activa y vigente; si el dueño debe poder limpiar vencidas, ajustarla | 6 |
-| Publicar los 2 commits de documentación que están solo en `main` local | Decisión del usuario |
-| Rama principal sin protección (GitHub mostró el aviso; es opcional) | 7 |
+| La política `DELETE` exige alerta activa y vigente; si el dueño debe poder limpiar vencidas, ajustarla | 7 |
 | Servicio `migrate` de desarrollo lleva `DATABASE_URL` y `TEST_MIGRATION_DATABASE_URL` para correr la suite; en producción debe llevar solo la URL DDL | 7 |
-| Rate limit por IP en memoria y por proceso | 6 |
+| Rate limit por IP en memoria y por proceso | 7 |
+| Fase 4 sin alcance definido | Decisión del usuario |
 
 ---
 
@@ -524,6 +533,8 @@ Cierre: PR mergeado con squash (`ed9b214`, `fcf4b16`), CI verde y rama local/rem
 
 Decisiones: la cuota usa constantes de módulo como `sessions.py`, no `Settings`; el 409 no devuelve el `id` de la alerta existente para no convertirse en oráculo de enumeración; el chequeo de duplicado y el `INSERT` no son atómicos y se acepta la ventana de milisegundos.
 
+Cierre: PR #11 mergeado con squash (`f07a8de`), CI verde y rama eliminada. Desde ese cierre, `main` exige PR y los 3 checks estrictos.
+
 ---
 
 ## 9. Prompt de traspaso para otro agente
@@ -536,12 +547,16 @@ Actuá como Senior Backend Engineer + AppSec. Continuá el Hito 1 de Sentinel AP
 REPOSITORIO Y ESTADO
 - Repo: https://github.com/arielbri0723-design/sentinel-api-backend
 - Local: C:\Users\ariel\Downloads\red-alerta-hito0\red-alerta
-- Rama actual: main (local, con 2 commits de documentación sin publicar)
-- Último commit en origin/main: fcf4b16 fix(geo): desacoplar la visibilidad de las alertas de su estado
+- Rama actual: main (sincronizada con origin/main)
+- Último commit funcional en origin/main: 238db36 chore(deps): bump pytest from 8.3.4 to 9.2.0 in /api (#4); el HEAD incluye el cierre de documentación (#12)
 - Hito 0: terminado (38f3755 a b938a83). Historia completa del esqueleto y los 20 cambios iniciales en docs/INFORME_HITO1.md sección 2.1; no hace falta reconstruirla.
 - Fases 1, 2 y 3: terminadas, mergeadas y con CI verde. Detalle en las secciones 2.2, 2.4 y 2.5 del informe.
+- Fase 6 (documentación): completada; README, AGENTS.md, informe y PDF actualizados.
+- Fase 5: parcial. Mergeados #1, #2, #4, #5 y #7; abiertos #3 (uvicorn) y #6 (redis).
+- Protección de main: PR obligatorio + checks pytest (Python 3.12), integración (Postgres + Redis) e imagen Docker, estrictos; force push y borrado bloqueados.
 - Migración actual: 0003_alertas_visibilidad (head).
-- Tests: 36 unitarios + 32 de integración verdes. alembic check limpio. /ready con database/postgis/redis en true.
+- Tests: 36 unitarios + 43 de integración verdes. alembic check limpio. /ready con database/postgis/redis en true.
+- pip-audit: 14 avisos en starlette 0.41.3; corregirlos requiere subir FastAPI. pytest 9.2.0 cerró CVE-2025-71176.
 - Docker Desktop puede estar apagado tras un reinicio: esperar a que el daemon responda antes de build.
 
 REGLAS INQUEBRANTABLES
@@ -551,11 +566,11 @@ REGLAS INQUEBRANTABLES
 4. Una sola capa de datos: SQLAlchemy 2.0 síncrono + Alembic. Nada de psycopg crudo para la misma entidad.
 5. api solo tiene DATABASE_URL con sentinel_app, sin credenciales DDL. Las migraciones corren en migrate/migrate-test con MIGRATION_DATABASE_URL.
 6. Cada fase termina con tests verdes, CI verde y un commit temático. No mezclar fases. No push sin permiso.
-7. No tocar Flutter. No mergear los 7 PRs de Dependabot hasta Fase 5. No agregar ruff hasta Fase 5.
-8. README/AGENTS.md se actualizan en Fase 6.
+7. No tocar Flutter. Los PRs #3 y #6 quedan para Fase 5. No agregar ruff hasta Fase 5.
+8. README/AGENTS.md se actualizan al cerrar documentación, no en cada cambio de código.
 
 DECISIONES YA FIJADAS
-- SQLAlchemy 2.0.58, Alembic 1.20.1, psycopg[binary] 3.2.3, redis 5.2.1, fastapi 0.115.6, pytest 8.3.4, pwdlib[argon2] 0.4.2, email-validator 2.4.0.
+- SQLAlchemy 2.0.58, Alembic 1.20.1, psycopg[binary] 3.3.9, redis 5.2.1, fastapi 0.115.6, pytest 9.2.0, pydantic-settings 2.16.3, pwdlib[argon2] 0.4.2, email-validator 2.4.0.
 - Rol sentinel_app: DML, sin DDL. Rol sentinel_migrator: dueño de tablas, CREATE/USAGE en public, sin CREATEDB/CREATEROLE.
 - Base real redalerta; base descartable sentinel_test para upgrade/downgrade.
 - migrations/env.py ignora spatial_ref_sys, layer y topology en autogenerate.
@@ -586,9 +601,9 @@ ERRORES YA RESUELTOS (no repetir)
 
 TAREA SIGUIENTE
 No iniciar una fase nueva sin que el usuario lo indique. Pendientes conocidos (sección 7 del informe):
-- Fase 5: revisar y mergear los 7 PRs de Dependabot, instalar ruff y evaluar pip-audit bloqueante.
-- Fase 6: actualizar README y AGENTS.md, regenerar el PDF del informe, definir rate limit propio para POST /alerts.
-- Fase 7: endurecimiento para producción (protección de main, separar la URL DDL del servicio migrate).
+- Fase 5: resolver #3 (uvicorn) y #6 (redis), subir FastAPI/starlette por los 14 avisos de pip-audit, instalar ruff y hacer pip-audit bloqueante.
+- Fase 6: quedan mejoras menores (atomicidad del dedupe, ventana deslizante, test acoplado a DEDUP_RADIO_M).
+- Fase 7: endurecimiento para producción (separar la URL DDL del servicio migrate, rate limit por IP distribuido).
 La Fase 4 no está detallada en este informe: si el usuario la menciona, pedir el alcance antes de codificar.
 
 Si algo es ambiguo, preguntar. Si es un detalle menor, elegir la opción más segura y anotarla para Fase 6.
