@@ -5,7 +5,7 @@ está en desarrollo; ya incluye autenticación y alertas geolocalizadas, pero no
 
 ## Stack
 
-- Python 3.12, FastAPI, Uvicorn, Pydantic Settings
+- Python 3.12, FastAPI, Uvicorn 0.54, Pydantic Settings
 - PostgreSQL 16 + PostGIS 3.4 (`postgis/postgis:16-3.4`), GeoAlchemy2 0.21, RLS
 - Redis 7 con contraseña y persistencia AOF: sesiones, lockout y rate limit
 - SQLAlchemy 2.0, Alembic, psycopg 3.3, Argon2id (`pwdlib`)
@@ -21,7 +21,7 @@ está en desarrollo; ya incluye autenticación y alertas geolocalizadas, pero no
   - Adelanto de Fase 6: cuota de publicación por cuenta (3/min, 10/h) y
     deduplicación de duplicados cercanos (100 m / 30 min).
 - Fase 6 (documentación) completada: README, AGENTS.md, informe y PDF al día.
-- Pendiente: Fase 5 (PRs #3 y #6, FastAPI/starlette por los 14 avisos de `pip-audit`, ruff y `pip-audit` bloqueante) y Fase 7 (endurecimiento).
+- Pendiente: Fase 5 (FastAPI/starlette por los 14 avisos de `pip-audit`, ruff y `pip-audit` bloqueante) y Fase 7 (endurecimiento).
 - Detalle completo y prompt de traspaso: `docs/INFORME_HITO1.md`.
 
 ## Comandos
@@ -48,6 +48,7 @@ docker compose logs -f api
   (`feat:`, `fix:`, `docs:`, `ci:`, `test:`, `chore:`).
 - Mantener las dependencias pinneadas en `api/requirements.txt`.
 - Los tests de integración llevan el marker `integration` y no corren por defecto.
+- `tests/test_arranque.py` levanta uvicorn real y valida `/health` y `/ready` en el job de integración.
 - `/docs`, `/redoc` y `/openapi.json` están desactivados a propósito.
 - `main` está protegida: PR obligatorio y checks `pytest (Python 3.12)`, `integración (Postgres + Redis)` e `imagen Docker` estrictos; sin force push ni borrado.
 - RLS controla autenticación y ownership; `is_active` y `expires_at` se filtran en la consulta. No mover ese filtro a la política `SELECT`.
