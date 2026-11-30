@@ -5,6 +5,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
+from .. import limits
 from ..database import get_session
 from ..dependencies import get_current_user
 from ..models.user import User
@@ -38,6 +39,39 @@ def _a_respuesta(ubicada: alerts_service.AlertaUbicada) -> AlertResponse:
     return AlertResponse(**_campos(ubicada))
 
 
+def _verificar_publicacion(
+    payload: AlertCreate,
+    usuario: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> None:
+    """Deduplica primero y cobra cupo después.
+
+    El orden importa por dos razones: un doble toque en el botón no debe
+    gastar una de las diez alertas por hora, y la consulta de duplicado
+    necesita el contexto RLS que fija `get_current_user` en esta misma
+    transacción.
+    """
+    if alerts_service.existe_similar(
+        session,
+        usuario.id,
+        payload.kind,
+        payload.latitude,
+        payload.longitude,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Ya existe una alerta similar reciente",
+        )
+
+    permitido, espera = limits.consumir_publicacion(usuario.id)
+    if not permitido:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Demasiadas alertas",
+            headers={"Retry-After": str(espera)},
+        )
+
+
 @router.post(
     "",
     response_model=AlertResponse,
@@ -47,6 +81,7 @@ def crear_alerta(
     payload: AlertCreate,
     usuario: User = Depends(get_current_user),
     session: Session = Depends(get_session),
+    _publicacion: None = Depends(_verificar_publicacion),
 ) -> AlertResponse:
     return _a_respuesta(
         alerts_service.crear_alerta(session, usuario.id, payload)
