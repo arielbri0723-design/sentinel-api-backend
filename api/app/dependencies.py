@@ -2,6 +2,7 @@
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import sessions
@@ -41,4 +42,10 @@ def get_current_user(
     usuario = session.get(User, usuario_id)
     if usuario is None or not usuario.is_active:
         raise _no_autenticado()
+
+    # Contexto para RLS, local a la transacción. Sin esto las políticas de
+    # `alerts` no dejan leer ni insertar nada.
+    session.execute(
+        select(func.set_config("app.current_user_id", str(usuario.id), True))
+    )
     return usuario
