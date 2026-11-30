@@ -327,7 +327,7 @@ Casos cubiertos por la suite: orden por distancia, búsqueda a 100 m vs 20 km, a
 | Ramas locales | Solo `main` |
 | Ramas remotas | `main`, `dependabot/pip/api/redis-8.1.0` y `dependabot/pip/api/uvicorn-0.54.0` |
 | Ramas mergeadas eliminadas | `hito-1`, `hito-1-auth`, `hito-1-fase-3`, `chore/rename-sentinel`, `hito-1-cuota-dedupe`, `docs/cierre-hito1` |
-| PRs propios | #8, #9, el de Fase 3, #11 y #12, mergeados con CI verde |
+| PRs propios | Fases 1, 2 y 3, cuota/deduplicación y documentación, mergeados con CI verde |
 | PRs de Dependabot | 5 mergeados (#1, #2, #4, #5, #7); #3 y #6 abiertos para Fase 5 |
 | Protección de `main` | PR obligatorio + 3 checks estrictos; force push y borrado bloqueados |
 | Seguridad | vulnerability alerts, Dependabot security updates, secret scanning y push protection activos |
