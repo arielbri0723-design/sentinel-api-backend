@@ -8,7 +8,7 @@ está en desarrollo; ya incluye autenticación y alertas geolocalizadas, pero no
 - Python 3.12, FastAPI, Uvicorn, Pydantic Settings
 - PostgreSQL 16 + PostGIS 3.4 (`postgis/postgis:16-3.4`), GeoAlchemy2 0.21, RLS
 - Redis 7 con contraseña y persistencia AOF: sesiones, lockout y rate limit
-- SQLAlchemy 2.0, Alembic, psycopg 3.2, Argon2id (`pwdlib`)
+- SQLAlchemy 2.0, Alembic, psycopg 3.3, Argon2id (`pwdlib`)
 - Docker Compose, pytest, HTTPX
 
 ## Estado
@@ -20,7 +20,8 @@ está en desarrollo; ya incluye autenticación y alertas geolocalizadas, pero no
   - Fase 3: alertas con PostGIS, consulta por cercanía y RLS.
   - Adelanto de Fase 6: cuota de publicación por cuenta (3/min, 10/h) y
     deduplicación de duplicados cercanos (100 m / 30 min).
-- Pendiente: Fase 5 (dependencias y ruff), Fase 6 (documentación y rate limit de alertas), Fase 7 (endurecimiento).
+- Fase 6 (documentación) completada: README, AGENTS.md, informe y PDF al día.
+- Pendiente: Fase 5 (PRs #3 y #6, FastAPI/starlette por los 14 avisos de `pip-audit`, ruff y `pip-audit` bloqueante) y Fase 7 (endurecimiento).
 - Detalle completo y prompt de traspaso: `docs/INFORME_HITO1.md`.
 
 ## Comandos
@@ -48,6 +49,7 @@ docker compose logs -f api
 - Mantener las dependencias pinneadas en `api/requirements.txt`.
 - Los tests de integración llevan el marker `integration` y no corren por defecto.
 - `/docs`, `/redoc` y `/openapi.json` están desactivados a propósito.
+- `main` está protegida: PR obligatorio y checks `pytest (Python 3.12)`, `integración (Postgres + Redis)` e `imagen Docker` estrictos; sin force push ni borrado.
 - RLS controla autenticación y ownership; `is_active` y `expires_at` se filtran en la consulta. No mover ese filtro a la política `SELECT`.
 - Toda lectura nueva de `alerts` debe incluir `is_active` y `expires_at > now()`.
 - `POST /alerts` pasa por `_verificar_publicacion` (`api/app/routers/alerts.py`): deduplica primero y cobra cupo después. Ese orden es deliberado; invertirlo quema cupo en un doble toque y corre la consulta de duplicado sin el GUC de RLS.
