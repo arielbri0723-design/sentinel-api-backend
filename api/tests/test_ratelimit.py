@@ -22,6 +22,21 @@ def test_ready_se_limita_despues_de_30_peticiones(monkeypatch):
     assert int(respuesta.headers["Retry-After"]) > 0
 
 
+def test_un_host_manipulado_no_esquiva_el_limite(monkeypatch):
+    monkeypatch.setattr(health, "check_database", lambda: True)
+    monkeypatch.setattr(health, "check_postgis", lambda: True)
+    monkeypatch.setattr(health, "check_redis", lambda: True)
+
+    # Un Host con barra altera request.url.path en Starlette 0.41 (CVE-2026-48710).
+    # El límite debe seguir usando la ruta real del scope.
+    for _ in range(30):
+        respuesta = client.get("/ready", headers={"Host": "evil.com/x"})
+        assert respuesta.status_code == 200
+
+    respuesta = client.get("/ready", headers={"Host": "evil.com/x"})
+    assert respuesta.status_code == 429
+
+
 def test_health_no_cuenta_para_el_mismo_limite(monkeypatch):
     monkeypatch.setattr(health, "check_database", lambda: True)
     monkeypatch.setattr(health, "check_postgis", lambda: True)

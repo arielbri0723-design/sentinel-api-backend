@@ -48,12 +48,15 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         _limiters.append(self)
 
     async def dispatch(self, request: Request, call_next):
-        max_requests, window_seconds = self.LIMITS.get(request.url.path, self.DEFAULT)
+        # La ruta real del scope: request.url.path puede envenenarse con un Host
+        # manipulado (CVE-2026-48710) y esquivar el límite de /auth/login.
+        ruta = request.scope["path"]
+        max_requests, window_seconds = self.LIMITS.get(ruta, self.DEFAULT)
         self.max_requests = max_requests
         self.window_seconds = window_seconds
 
         ip = request.client.host if request.client else "unknown"
-        key = (ip, request.url.path)
+        key = (ip, ruta)
         now = time.monotonic()
 
         with self.lock:
