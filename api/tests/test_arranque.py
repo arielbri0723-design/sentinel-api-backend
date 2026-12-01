@@ -6,7 +6,7 @@ import sys
 import time
 from pathlib import Path
 
-import httpx
+import httpx2
 import pytest
 
 pytestmark = pytest.mark.integration
@@ -22,14 +22,14 @@ def _puerto_libre() -> int:
         return sock.getsockname()[1]
 
 
-def _esperar_ok(url: str, proceso: subprocess.Popen) -> httpx.Response:
+def _esperar_ok(url: str, proceso: subprocess.Popen) -> httpx2.Response:
     limite = time.monotonic() + ESPERA_ARRANQUE_S
     while time.monotonic() < limite:
         if proceso.poll() is not None:
             pytest.fail(f"uvicorn terminó con código {proceso.returncode}")
         try:
-            respuesta = httpx.get(url, timeout=2)
-        except httpx.TransportError:
+            respuesta = httpx2.get(url, timeout=2)
+        except httpx2.TransportError:
             time.sleep(INTERVALO_S)
             continue
         if respuesta.status_code == 200:
