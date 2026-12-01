@@ -3,8 +3,8 @@
 **Actualizado:** 30 de noviembre de 2026  
 **Repositorio:** https://github.com/arielbri0723-design/sentinel-api-backend  
 **Rama de trabajo:** `main` (sincronizada con `origin/main`)  
-**Último commit funcional en `origin/main`:** `6d6888f chore(deps): bump uvicorn from 0.34.0 to 0.54.0 in /api (#3)` (el HEAD puede incluir commits de documentación posteriores)  
-**Estado general:** Hito 0 cerrado; Hito 1 con Fases 1, 2 y 3 cerradas. Fase 6 (documentación) completada y dependencias de Fase 5 al día; quedan FastAPI/starlette, ruff y `pip-audit` bloqueante.  
+**Último commit funcional en `origin/main`:** `c4d3b5f chore(deps): actualizar FastAPI 0.165 y Starlette 1.10 con pip-audit bloqueante (#18)` (el HEAD puede incluir commits de documentación posteriores)  
+**Estado general:** Hito 0 cerrado; Hito 1 con Fases 1, 2 y 3 cerradas. Fase 6 (documentación) completada y Fase 5 técnica cerrada: dependencias al día, `pip-audit` en 0 y bloqueante. Solo queda `ruff`.  
 **Cobertura:** Hito 0 completo desde el esqueleto inicial (sección 2.1) y Fases 1, 2 y 3 del Hito 1. Los pendientes conocidos están en la sección 7.
 
 Este documento resume desde el comienzo hasta hoy: qué se hizo, por qué, qué decisiones quedaron fijadas, qué comandos se ejecutaron, qué incidentes ocurrieron y qué sigue. Está pensado para que pueda entregarse a otro agente sin pérdida de contexto.
@@ -20,7 +20,7 @@ Este documento resume desde el comienzo hasta hoy: qué se hizo, por qué, qué 
 | Fase 2 — Autenticación y sesiones | Completada | `6c46f3c` | #9 | Verde |
 | Fase 3 — Alertas con PostGIS y RLS | Completada | `ed9b214` + `fcf4b16` | Mergeado (squash) | Verde |
 | Adelanto Fase 6 — cuota y deduplicación | Completada | `f07a8de` | #11 | Verde |
-| Fase 5 — ruff / pip-audit / Dependabot | Parcial | `3a3cbbe`, `5ddc4c3`, `1062ee8`, `180d167`, `238db36`, `c0fef94`, `c3c9174`, `6d6888f` | #1 a #7, #15, #16 | Verde |
+| Fase 5 — ruff / pip-audit / Dependabot | Parcial (falta `ruff`) | `3a3cbbe`, `5ddc4c3`, `1062ee8`, `180d167`, `238db36`, `c0fef94`, `c3c9174`, `6d6888f`, `5d6a2ac`, `c4d3b5f` | #1 a #7, #15 a #18 | Verde |
 | Fase 6 — Documentación final | Completada (README, AGENTS y PDF) | — | — | — |
 | Fase 7 — Endurecimiento / producción | Pendiente | — | — | — |
 
@@ -31,7 +31,7 @@ Resultados de tests al cierre:
 - `alembic check`: sin operaciones pendientes.
 - `/health` y `/ready`: 200, con `database`, `postgis` y `redis` en `true`.
 - `docker compose config -q`: OK.
-- `pip-audit` (30/11): **14 avisos (7 únicos)**, todos en `starlette 0.41.3`. El único aplicable (BadHost) quedó mitigado en #15; el resto no tiene superficie. `pytest 9.2.0` cerró la alerta CVE-2025-71176.
+- `pip-audit` (30/11): **0 avisos** en las dependencias fijadas y paso **bloqueante** en CI (#18). Antes eran 14 avisos (7 únicos) en `starlette 0.41.3`; la corrección exigió subir FastAPI y Starlette.
 
 > El PR de la Fase 3 se integró con squash, por eso los commits locales `e4db557` y `e3e5c20` aparecen en `origin/main` como `ed9b214` y `fcf4b16`. El contenido es idéntico.
 
@@ -129,9 +129,9 @@ Decisiones del esqueleto que se mantuvieron: sin documentación pública, endpoi
 
 #### 2.1.7 Cierre del Hito 0 (`b938a83`, 25 de noviembre)
 
-- `pip-audit` quedó como paso **informativo** porque las versiones fijadas tienen avisos conocidos; hacerlo bloqueante exigía subir FastAPI y pytest.
+- `pip-audit` quedó como paso **informativo** porque las versiones fijadas tienen avisos conocidos; hacerlo bloqueante exigía subir FastAPI y pytest (resuelto en #18).
 - Dependabot activo con actualizaciones semanales. En ese momento los 7 PRs quedaron abiertos para la Fase 5.
-- Línea base de vulnerabilidades al cierre del Hito 0: **16 avisos** en `pytest 8.3.4` y `starlette 0.41.3`. Al 30/11 quedan 14 (7 únicos), todos en `starlette 0.41.3`; el único aplicable ya está mitigado en el código.
+- Línea base de vulnerabilidades al cierre del Hito 0: **16 avisos** en `pytest 8.3.4` y `starlette 0.41.3`. Al cierre de este informe quedan **0**: #18 subió FastAPI/starlette y dejó `pip-audit` bloqueante (detalle en 2.6).
 - Chequeo final: `/health` → `200 {"status":"ok"}`; `/ready` → `200` con `database`, `postgis` y `redis` en `true`; 7 unitarios y 5 de integración verdes; `docker compose config -q` → OK.
 
 #### 2.1.8 Estado del Hito 0 al iniciar el Hito 1
@@ -316,18 +316,53 @@ sin token: 401
 
 Casos cubiertos por la suite: orden por distancia, búsqueda a 100 m vs 20 km, alertas vencidas y desactivadas invisibles, usuario B no puede borrar la de A, inserción con `user_id` forjado rechazada, sesión sin contexto RLS devuelve cero filas, y `upgrade`/`downgrade` completos en `sentinel_test`.
 
+### 2.6 Fase 5 — Dependencias, auditoría y CI (30 de noviembre)
+
+La parte de dependencias de la Fase 5 se cerró por partes, cada una con su PR y CI verde:
+
+| PR | Cambio | Por qué |
+|---|---|---|
+| #15 | Rate limit con `request.scope["path"]` | `request.url.path` se envenenaba con un `Host` manipulado (BadHost, CVE-2026-48710) y esquivaba el límite de `/auth/login` |
+| #6 | `redis` 5.2.1 → 8.2.0 | Cerrar la brecha de versiones; los 43 tests de integración ya cubrían el uso real |
+| #16 | Smoke test de arranque real | `TestClient` habla ASGI directo: ningún test ejercitaba uvicorn |
+| #3 | `uvicorn` 0.34.0 → 0.54.0 | Dependencia mayor pendiente, ya con el smoke test como red |
+| #17 | Informe, README, AGENTS y PDF | Documentar redis/uvicorn y el fix de seguridad |
+| #18 | `fastapi` 0.115.6 → 0.165.0, `starlette` 1.10.0, `httpx2`, `pip-audit` bloqueante | Eliminar los 14 avisos (7 únicos) de `starlette 0.41.3` |
+
+**Revisión de breaking changes.** Se leyeron los changelogs antes de cada bump:
+
+- **redis-py 6/7/8:** `ssl_check_hostname=True` por defecto y cambios de cluster que no aplican (usamos `redis://` sin TLS ni cluster). RESP3 mantiene las formas legacy; `get/set/delete`, `incr/expire` y `eval` con Lua no cambian.
+- **uvicorn 0.35–0.54:** caída de Python 3.9 (usamos 3.12), cambios de códigos de salida y de WebSockets (no usamos), HTTP/2 experimental opt-in.
+- **Starlette 1.0:** elimina APIs deprecadas que no usamos (`on_startup`, `on_event`, decoradores de `Starlette`, firmas viejas de plantillas). `BaseHTTPMiddleware`, `Request`, `JSONResponse` y `TestClient` siguen disponibles.
+- **FastAPI 0.115 → 0.165:** `strict_content_type` para JSON (0.132), `HTTPBearer` devuelve 401 en vez de 403 (0.122, no aplica porque usamos `auto_error=False`), `router.routes` pasa a árbol interno (0.137, no iteramos rutas), `root_path` deprecado y `**extra` eliminado (no se usan).
+
+Starlette 1.x deprecó `httpx` en `TestClient`; se pasó a `httpx2` y se retiró `httpx` para no dejar dos clientes HTTP. El smoke test usa `httpx2` directamente.
+
+**Verificación:**
+
+```text
+pip-audit -r requirements.txt → No known vulnerabilities found   (antes 14 avisos)
+unitarios                     → 37 passed, sin warnings
+integración                   → 44 passed (Postgres + Redis reales)
+imagen Docker                 → /health ok; /ready database/postgis/redis true
+contenedor                    → fastapi 0.165.0, starlette 1.10.0, httpx2 2.17.0
+import con -W default         → sin deprecaciones
+```
+
+Con la línea base limpia, el paso de auditoría dejó de ser informativo: `continue-on-error` se quitó y `pip-audit` ahora bloquea el job `pytest`.
+
 ---
 
 ## 3. Estado actual del repositorio y del entorno
 
 | Ítem | Valor |
 |---|---|
-| `origin/main` (último commit funcional) | `6d6888f` |
+| `origin/main` (último commit funcional) | `c4d3b5f` |
 | `main` local | Sincronizada con `origin/main` |
 | Ramas locales | Solo `main` |
 | Ramas remotas | Solo `main` |
-| Ramas mergeadas eliminadas | `hito-1`, `hito-1-auth`, `hito-1-fase-3`, `chore/rename-sentinel`, `hito-1-cuota-dedupe`, `docs/cierre-hito1`, `fix/rate-limit-ruta-real`, `test/arranque-uvicorn` |
-| PRs propios | Fases 1, 2 y 3, cuota/deduplicación, documentación y endurecimiento del rate limit, mergeados con CI verde |
+| Ramas mergeadas eliminadas | `hito-1`, `hito-1-auth`, `hito-1-fase-3`, `chore/rename-sentinel`, `hito-1-cuota-dedupe`, `docs/cierre-hito1`, `fix/rate-limit-ruta-real`, `test/arranque-uvicorn`, `docs/fase5-deps`, `chore/fastapi-starlette-1` |
+| PRs propios | Fases 1, 2 y 3, cuota/deduplicación, documentación, endurecimiento del rate limit, smoke test de arranque y upgrade de FastAPI/starlette, mergeados con CI verde |
 | PRs de Dependabot | 7 mergeados (#1 a #7); ninguno abierto |
 | Protección de `main` | PR obligatorio + 3 checks estrictos; force push y borrado bloqueados |
 | Seguridad | vulnerability alerts, Dependabot security updates, secret scanning y push protection activos |
@@ -433,14 +468,14 @@ Nunca `docker compose down -v`.
 - Vulnerability alerts, Dependabot security updates, secret scanning y push protection activos.
 - 7 PRs de Dependabot mergeados: #1 a #7 (redis 8.2.0 y uvicorn 0.54.0 incluidos).
 - Rate limit con la ruta real del scope (#15) y smoke test de arranque real de uvicorn (#16).
+- FastAPI 0.165.0 + Starlette 1.10.0 + `httpx2` (#18); `pip-audit` pasó de 14 avisos a 0 y ahora es bloqueante.
 - README, `AGENTS.md` e informe actualizados; PDF regenerado.
 
 ### 7.2 Pendientes
 
 | Pendiente | Fase |
 |---|---|
-| Subir FastAPI/starlette: 6 escenarios restantes (14 avisos, 7 únicos; BadHost ya mitigado en #15) | 5 |
-| Instalar `ruff` y hacer `pip-audit` bloqueante | 5 |
+| Instalar `ruff` y sumarlo al CI | 5 |
 | La cuota usa ventana fija: el cupo del minuto puede consumirse en dos ráfagas consecutivas | 6 |
 | El chequeo de duplicado y el `INSERT` no son atómicos; dos peticiones idénticas simultáneas pueden pasar ambas | 6 |
 | Si el `INSERT` falla después de consumir cupo, la unidad queda consumida | 6 |
@@ -548,15 +583,15 @@ REPOSITORIO Y ESTADO
 - Repo: https://github.com/arielbri0723-design/sentinel-api-backend
 - Local: C:\Users\ariel\Downloads\red-alerta-hito0\red-alerta
 - Rama actual: main (sincronizada con origin/main)
-- Último commit funcional en origin/main: 6d6888f chore(deps): bump uvicorn from 0.34.0 to 0.54.0 in /api (#3); el HEAD incluye el cierre de documentación
+- Último commit funcional en origin/main: c4d3b5f chore(deps): actualizar FastAPI 0.165 y Starlette 1.10 con pip-audit bloqueante (#18); el HEAD incluye el cierre de documentación
 - Hito 0: terminado (38f3755 a b938a83). Historia completa del esqueleto y los 20 cambios iniciales en docs/INFORME_HITO1.md sección 2.1; no hace falta reconstruirla.
 - Fases 1, 2 y 3: terminadas, mergeadas y con CI verde. Detalle en las secciones 2.2, 2.4 y 2.5 del informe.
 - Fase 6 (documentación): completada; README, AGENTS.md, informe y PDF actualizados.
-- Fase 5: dependencias cerradas (#1 a #7). Pendiente: FastAPI/starlette, ruff y pip-audit bloqueante.
+- Fase 5: dependencias cerradas (#1 a #7 y #18). pip-audit en 0 avisos y bloqueante. Pendiente: ruff.
 - Protección de main: PR obligatorio + checks pytest (Python 3.12), integración (Postgres + Redis) e imagen Docker, estrictos; force push y borrado bloqueados.
 - Migración actual: 0003_alertas_visibilidad (head).
 - Tests: 37 unitarios + 44 de integración verdes (incluye arranque real de uvicorn). alembic check limpio. /ready con database/postgis/redis en true.
-- pip-audit: 14 avisos (7 únicos) en starlette 0.41.3; BadHost mitigado en #15, el resto sin superficie. pytest 9.2.0 cerró CVE-2025-71176.
+- pip-audit: 0 avisos en las dependencias fijadas; el paso es bloqueante. Antes eran 14 avisos en starlette 0.41.3; #18 subió FastAPI/starlette.
 - Docker Desktop puede estar apagado tras un reinicio: esperar a que el daemon responda antes de build.
 
 REGLAS INQUEBRANTABLES
@@ -570,7 +605,7 @@ REGLAS INQUEBRANTABLES
 8. README/AGENTS.md se actualizan al cerrar documentación, no en cada cambio de código.
 
 DECISIONES YA FIJADAS
-- SQLAlchemy 2.0.58, Alembic 1.20.1, psycopg[binary] 3.3.9, redis 8.2.0, uvicorn[standard] 0.54.0, fastapi 0.115.6, pytest 9.2.0, pydantic-settings 2.16.3, pwdlib[argon2] 0.4.2, email-validator 2.4.0.
+- SQLAlchemy 2.0.58, Alembic 1.20.1, psycopg[binary] 3.3.9, redis 8.2.0, uvicorn[standard] 0.54.0, fastapi 0.165.0, starlette 1.10.0, httpx2 2.17.0, pytest 9.2.0, pydantic-settings 2.16.3, pwdlib[argon2] 0.4.2, email-validator 2.4.0.
 - Rol sentinel_app: DML, sin DDL. Rol sentinel_migrator: dueño de tablas, CREATE/USAGE en public, sin CREATEDB/CREATEROLE.
 - Base real redalerta; base descartable sentinel_test para upgrade/downgrade.
 - migrations/env.py ignora spatial_ref_sys, layer y topology en autogenerate.
@@ -595,13 +630,13 @@ ERRORES YA RESUELTOS (no repetir)
 - pytest imprime valores de fixtures al fallar: nunca devolver URLs ni secretos desde un fixture.
 - create_engine con postgresql:// intenta psycopg2: usar _normalizar_url de app.database.
 - alembic check ve tablas de PostGIS: ya están excluidas en migrations/env.py.
-- TestClient de Starlette 0.41.3 no acepta client=: para simular otra IP, reiniciar reset_rate_limits().
+- TestClient de Starlette 1.x usa httpx2: httpx quedó fuera de las dependencias. Para simular otra IP, reiniciar reset_rate_limits().
 - psql no interpola variables en DO $$: usar format(%L) + \gexec.
 - PowerShell marca Exit code 1 por stderr de Docker: envolver con cmd /c.
 
 TAREA SIGUIENTE
 No iniciar una fase nueva sin que el usuario lo indique. Pendientes conocidos (sección 7 del informe):
-- Fase 5: subir FastAPI/starlette por los 14 avisos de pip-audit (7 únicos), instalar ruff y hacer pip-audit bloqueante.
+- Fase 5: instalar ruff y sumarlo al CI (pip-audit ya está en 0 y es bloqueante).
 - Fase 6: quedan mejoras menores (atomicidad del dedupe, ventana deslizante, test acoplado a DEDUP_RADIO_M).
 - Fase 7: endurecimiento para producción (separar la URL DDL del servicio migrate, rate limit por IP distribuido).
 La Fase 4 no está detallada en este informe: si el usuario la menciona, pedir el alcance antes de codificar.

@@ -13,18 +13,18 @@ Todavía no incluye la app móvil.
   - **Fase 1:** capa de datos con SQLAlchemy 2.0 y Alembic, tabla `users`, roles separados para la API y las migraciones.
   - **Fase 2:** registro, login, logout y sesiones opacas en Redis, con Argon2id, lockout y rate limit.
   - **Fase 3:** alertas con `geography(Point,4326)`, búsqueda por cercanía y RLS de Postgres.
-- **Próximo:** Fase 5 (FastAPI/starlette por los 14 avisos de `pip-audit`, ruff y `pip-audit` bloqueante) y Fase 7 (endurecimiento). Las dependencias quedaron al día y la Fase 6 está cerrada.
-- **CI:** `main` protegida con PR obligatorio y 3 checks estrictos (`pytest`, `integración`, `imagen Docker`).
+- **Próximo:** Fase 5 (instalar `ruff`) y Fase 7 (endurecimiento). Las dependencias están al día, `pip-audit` quedó en 0 y es bloqueante, y la Fase 6 está cerrada.
+- **CI:** `main` protegida con PR obligatorio y 3 checks estrictos (`pytest`, `integración`, `imagen Docker`); `pip-audit` bloquea el job de tests.
 
 ## Tecnologías
 
-- Python 3.12 · FastAPI 0.115 · Uvicorn 0.54 · Pydantic Settings 2.16
+- Python 3.12 · FastAPI 0.165 · Starlette 1.10 · Uvicorn 0.54 · Pydantic Settings 2.16
 - SQLAlchemy 2.0 · Alembic 1.20 · psycopg 3.3 · GeoAlchemy2 0.21
 - PostgreSQL 16 con PostGIS 3.4 (`postgis/postgis:16-3.4`) y RLS
 - Redis 7 (persistencia AOF, con contraseña) para sesiones y lockout
 - Argon2id (`pwdlib`) · email-validator
 - Docker y Docker Compose
-- Pytest 9.2 · HTTPX 0.28
+- Pytest 9.2 · httpx2 2.17
 
 ## Estructura
 
