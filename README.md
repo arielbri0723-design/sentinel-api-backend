@@ -10,7 +10,7 @@ Todavía no incluye la app móvil.
 
 - **Hito 0 (completado):** infraestructura con Docker Compose, API en FastAPI con endpoints de salud y pruebas automáticas.
 - **Hito 1 (Fases 1 a 3 completadas):** usuarios, autenticación con sesiones y alertas geolocalizadas con PostGIS.
-  - **Fase 1:** capa de datos con SQLAlchemy 2.0 y Alembic, tabla `users`, roles separados para la API y las migraciones.
+  - **Fase 1:** capa de datos con SQLAlchemy 2.x y Alembic, tabla `users`, roles separados para la API y las migraciones.
   - **Fase 2:** registro, login, logout y sesiones opacas en Redis, con Argon2id, lockout y rate limit.
   - **Fase 3:** alertas con `geography(Point,4326)`, búsqueda por cercanía y RLS de Postgres.
 - **Próximo:** Fase 7 (endurecimiento). Las Fases 5 y 6 están cerradas: dependencias al día, `pip-audit` en 0 y bloqueante, y `ruff` en CI.
@@ -18,8 +18,8 @@ Todavía no incluye la app móvil.
 
 ## Tecnologías
 
-- Python 3.12 · FastAPI 0.165 · Starlette 1.10 · Uvicorn 0.54 · Pydantic Settings 2.16
-- SQLAlchemy 2.0 · Alembic 1.20 · psycopg 3.3 · GeoAlchemy2 0.21
+- Python 3.12 · FastAPI 0.165 · Starlette 1.10 · Uvicorn 0.55 · Pydantic Settings 2.16
+- SQLAlchemy 2.1 · Alembic 1.20 · psycopg 3.3 · GeoAlchemy2 0.21
 - PostgreSQL 16 con PostGIS 3.4 (`postgis/postgis:16-3.4`) y RLS
 - Redis 7 (persistencia AOF, con contraseña) para sesiones y lockout
 - Argon2id (`pwdlib`) · email-validator

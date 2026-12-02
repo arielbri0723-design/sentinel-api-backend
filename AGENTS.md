@@ -5,10 +5,10 @@ está en desarrollo; ya incluye autenticación y alertas geolocalizadas, pero no
 
 ## Stack
 
-- Python 3.12, FastAPI 0.165, Starlette 1.10, Uvicorn 0.54, Pydantic Settings
+- Python 3.12, FastAPI 0.165, Starlette 1.10, Uvicorn 0.55, Pydantic Settings
 - PostgreSQL 16 + PostGIS 3.4 (`postgis/postgis:16-3.4`), GeoAlchemy2 0.21, RLS
 - Redis 7 con contraseña y persistencia AOF: sesiones, lockout y rate limit
-- SQLAlchemy 2.0, Alembic, psycopg 3.3, Argon2id (`pwdlib`)
+- SQLAlchemy 2.1, Alembic, psycopg 3.3, Argon2id (`pwdlib`)
 - Docker Compose, pytest, httpx2, Ruff 0.17
 
 ## Estado
