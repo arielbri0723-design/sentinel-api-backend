@@ -143,24 +143,22 @@ def test_las_migraciones_suben_y_bajan(test_engine: Engine) -> None:
             {"email": "persona@ejemplo.com", "password_hash": "hash-de-prueba"},
         )
 
-    with pytest.raises(IntegrityError):
-        with test_engine.begin() as connection:
-            connection.execute(
-                text(
-                    "INSERT INTO users (email, password_hash) "
-                    "VALUES (:email, :password_hash)"
-                ),
-                {"email": "persona@ejemplo.com", "password_hash": "otro-hash"},
-            )
+    with pytest.raises(IntegrityError), test_engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO users (email, password_hash) "
+                "VALUES (:email, :password_hash)"
+            ),
+            {"email": "persona@ejemplo.com", "password_hash": "otro-hash"},
+        )
 
-    with pytest.raises(IntegrityError):
-        with test_engine.begin() as connection:
-            connection.execute(
-                text(
-                    "INSERT INTO users (email, password_hash) "
-                    "VALUES ('MAYUSCULAS@EJEMPLO.COM', 'hash-de-prueba')"
-                )
+    with pytest.raises(IntegrityError), test_engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO users (email, password_hash) "
+                "VALUES ('MAYUSCULAS@EJEMPLO.COM', 'hash-de-prueba')"
             )
+        )
 
     command.downgrade(config, "base")
     assert not inspect(test_engine).has_table("users")

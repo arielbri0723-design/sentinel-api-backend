@@ -7,7 +7,7 @@ Postgres rechazaría el `UPDATE` que la vence o la desactiva.
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from geoalchemy2 import Geography, Geometry
 from geoalchemy2.elements import WKTElement
@@ -130,7 +130,7 @@ def existe_similar(
     una alerta vencida hace cinco minutos todavía bloquea un duplicado
     durante el resto de la ventana.
     """
-    desde = datetime.now(timezone.utc) - timedelta(minutes=ventana_min)
+    desde = datetime.now(UTC) - timedelta(minutes=ventana_min)
     fila = session.execute(
         select(Alert.id)
         .where(

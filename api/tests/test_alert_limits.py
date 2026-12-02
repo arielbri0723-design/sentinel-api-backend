@@ -1,7 +1,7 @@
 """Tests de integración de la cuota y la deduplicación de alertas."""
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -167,7 +167,7 @@ def test_duplicado_fuera_de_la_ventana_no_bloquea(cliente, usuario_a):
             update(Alert)
             .where(Alert.id == uuid.UUID(creada["id"]))
             .values(
-                created_at=datetime.now(timezone.utc) - timedelta(minutes=31)
+                created_at=datetime.now(UTC) - timedelta(minutes=31)
             )
         )
         session.commit()
@@ -209,7 +209,7 @@ def test_consultar_y_borrar_no_consumen_cupo(cliente, usuario_a):
 
 
 def test_sin_token_no_se_consume_cupo(cliente, usuario_a):
-    usuario_id, cabecera = usuario_a
+    usuario_id, _ = usuario_a
 
     assert cliente.post("/alerts", json=_datos_alerta()).status_code == 401
     assert get_redis().exists(limits.clave_corta(usuario_id)) == 0

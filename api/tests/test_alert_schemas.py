@@ -1,11 +1,11 @@
 """Validación de los schemas de alertas, sin base de datos."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from pydantic import ValidationError
 
-from app.schemas.alert import AlertCreate, VIGENCIA_POR_DEFECTO
+from app.schemas.alert import VIGENCIA_POR_DEFECTO, AlertCreate
 
 
 def _datos(**cambios) -> dict:
@@ -23,7 +23,7 @@ def test_valores_por_defecto():
     alerta = AlertCreate(**_datos())
 
     assert alerta.radius_m == 500
-    faltante = alerta.expires_at - datetime.now(timezone.utc)
+    faltante = alerta.expires_at - datetime.now(UTC)
     assert VIGENCIA_POR_DEFECTO - timedelta(minutes=1) < faltante
     assert faltante <= VIGENCIA_POR_DEFECTO
 
@@ -69,14 +69,14 @@ def test_rechaza_expires_at_sin_zona_horaria():
 
 
 def test_rechaza_expires_at_en_el_pasado():
-    pasado = datetime.now(timezone.utc) - timedelta(minutes=1)
+    pasado = datetime.now(UTC) - timedelta(minutes=1)
 
     with pytest.raises(ValidationError):
         AlertCreate(**_datos(expires_at=pasado))
 
 
 def test_rechaza_expires_at_demasiado_lejano():
-    lejano = datetime.now(timezone.utc) + timedelta(days=8)
+    lejano = datetime.now(UTC) + timedelta(days=8)
 
     with pytest.raises(ValidationError):
         AlertCreate(**_datos(expires_at=lejano))

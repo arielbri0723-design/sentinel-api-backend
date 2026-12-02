@@ -28,7 +28,7 @@ def registrar(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="El email ya está registrado",
-        )
+        ) from None
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -43,13 +43,13 @@ def login(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Demasiados intentos fallidos",
             headers={"Retry-After": str(sessions.LOCKOUT_TTL_SECONDS)},
-        )
+        ) from None
     except auth_service.CredencialesInvalidasError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Credenciales inválidas",
             headers={"WWW-Authenticate": "Bearer"},
-        )
+        ) from None
 
     return TokenResponse(
         access_token=token,
