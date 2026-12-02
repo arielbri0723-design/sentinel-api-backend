@@ -15,6 +15,8 @@ from ..schemas.alert import (
     AlertCreate,
     AlertNearbyResponse,
     AlertResponse,
+    AlertUpdate,
+    EstadoAlerta,
 )
 from ..services import alerts as alerts_service
 
@@ -32,6 +34,7 @@ def _campos(ubicada: alerts_service.AlertaUbicada) -> dict:
         "radius_m": alerta.radius_m,
         "created_at": alerta.created_at,
         "expires_at": alerta.expires_at,
+        "status": alerts_service.estado_de(alerta),
     }
 
 
@@ -118,6 +121,66 @@ def alertas_cercanas(
         )
         for ubicada in cercanas
     ]
+
+
+@router.get("/mine", response_model=list[AlertResponse])
+def mis_alertas(
+    estado: EstadoAlerta | None = Query(None, alias="status"),
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    usuario: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> list[AlertResponse]:
+    """Historial propio: incluye alertas vencidas y cerradas."""
+    propias = alerts_service.listar_propias(
+        session, usuario.id, estado, limit, offset
+    )
+    return [_a_respuesta(ubicada) for ubicada in propias]
+
+
+@router.get("/{alerta_id}", response_model=AlertResponse)
+def detalle_alerta(
+    alerta_id: uuid.UUID,
+    usuario: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> AlertResponse:
+    ubicada = alerts_service.obtener_visible(session, alerta_id, usuario.id)
+    if ubicada is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Alerta no encontrada",
+        )
+    return _a_respuesta(ubicada)
+
+
+@router.patch("/{alerta_id}", response_model=AlertResponse)
+def actualizar_alerta(
+    alerta_id: uuid.UUID,
+    payload: AlertUpdate,
+    usuario: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> AlertResponse:
+    """El dueño extiende la vigencia o cierra una alerta activa."""
+    try:
+        ubicada = alerts_service.actualizar_alerta(
+            session,
+            alerta_id,
+            usuario.id,
+            expires_at=payload.expires_at,
+            cerrar=payload.is_active is False,
+        )
+    except alerts_service.AlertaNoActivaError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="La alerta ya no está activa",
+        ) from None
+
+    if ubicada is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Alerta no encontrada",
+        )
+    return _a_respuesta(ubicada)
 
 
 @router.delete("/{alerta_id}", status_code=status.HTTP_204_NO_CONTENT)

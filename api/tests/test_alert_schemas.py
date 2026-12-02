@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pydantic import ValidationError
 
-from app.schemas.alert import VIGENCIA_POR_DEFECTO, AlertCreate
+from app.schemas.alert import VIGENCIA_POR_DEFECTO, AlertCreate, AlertUpdate
 
 
 def _datos(**cambios) -> dict:
@@ -80,3 +80,37 @@ def test_rechaza_expires_at_demasiado_lejano():
 
     with pytest.raises(ValidationError):
         AlertCreate(**_datos(expires_at=lejano))
+
+
+def test_update_permite_cerrar():
+    cambio = AlertUpdate(is_active=False)
+
+    assert cambio.is_active is False
+    assert cambio.expires_at is None
+
+
+def test_update_permite_extender():
+    nueva = datetime.now(UTC) + timedelta(hours=1)
+
+    cambio = AlertUpdate(expires_at=nueva)
+
+    assert cambio.expires_at == nueva
+
+
+@pytest.mark.parametrize(
+    "datos",
+    [
+        {},
+        {"is_active": True},
+        {
+            "is_active": False,
+            "expires_at": datetime.now(UTC) + timedelta(hours=1),
+        },
+        {"expires_at": datetime.now(UTC) - timedelta(minutes=1)},
+        {"expires_at": datetime.now(UTC) + timedelta(days=8)},
+        {"expires_at": datetime.now()},
+    ],
+)
+def test_update_rechaza_combinaciones_invalidas(datos):
+    with pytest.raises(ValidationError):
+        AlertUpdate(**datos)
