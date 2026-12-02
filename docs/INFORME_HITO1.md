@@ -3,9 +3,9 @@
 **Actualizado:** 2 de diciembre de 2026  
 **Repositorio:** https://github.com/arielbri0723-design/sentinel-api-backend  
 **Rama de trabajo:** `main` (sincronizada con `origin/main`)  
-**Último commit funcional en `origin/main`:** `b003c0b chore(deps): bump sqlalchemy from 2.0.58 to 2.1.9 in /api (#22)` (el HEAD puede incluir commits de documentación posteriores)  
-**Estado general:** Hito 0 cerrado; Hito 1 con Fases 1, 2, 3, 5 y 6 cerradas. Solo queda la Fase 7 (endurecimiento).  
-**Cobertura:** Hito 0 completo desde el esqueleto inicial (sección 2.1) y Fases 1, 2, 3 y 5 del Hito 1. Los pendientes conocidos están en la sección 7.
+**Último commit funcional en `origin/main`:** `815ebea fix(alerts): atomicidad de dedupe y cuota deslizante con devolucion (#29)` (el HEAD puede incluir commits de documentación posteriores)  
+**Estado general:** Hito 0 cerrado; Hito 1 con Fases 1, 2, 3, 5, 6 y 7 cerradas.  
+**Cobertura:** Hito 0 completo desde el esqueleto inicial (sección 2.1) y Fases 1, 2, 3, 5 y 7 del Hito 1. Los pendientes conocidos están en la sección 7.
 
 Este documento resume desde el comienzo hasta hoy: qué se hizo, por qué, qué decisiones quedaron fijadas, qué comandos se ejecutaron, qué incidentes ocurrieron y qué sigue. Está pensado para que pueda entregarse a otro agente sin pérdida de contexto.
 
@@ -22,12 +22,12 @@ Este documento resume desde el comienzo hasta hoy: qué se hizo, por qué, qué 
 | Adelanto Fase 6 — cuota y deduplicación | Completada | `f07a8de` | #11 | Verde |
 | Fase 5 — ruff / pip-audit / Dependabot | Completada | `3a3cbbe`, `5ddc4c3`, `1062ee8`, `180d167`, `238db36`, `c0fef94`, `c3c9174`, `6d6888f`, `5d6a2ac`, `c4d3b5f`, `04ce2bc`, `e4e0711`, `b003c0b` | #1 a #7, #15 a #24 | Verde |
 | Fase 6 — Documentación final | Completada (README, AGENTS y PDF) | — | — | — |
-| Fase 7 — Endurecimiento / producción | Pendiente | — | — | — |
+| Fase 7 — Endurecimiento acotado | Completada | `345eb61`, `7dcca0e`, `815ebea` | #27, #28, #29 | Verde |
 
 Resultados de tests al cierre:
 
-- **37 tests unitarios** verdes.
-- **44 tests de integración** verdes.
+- **38 tests unitarios** verdes.
+- **49 tests de integración** verdes.
 - `alembic check`: sin operaciones pendientes.
 - `/health` y `/ready`: 200, con `database`, `postgis` y `redis` en `true`.
 - `docker compose config -q`: OK.
@@ -126,7 +126,7 @@ Decisiones del esqueleto que se mantuvieron: sin documentación pública, endpoi
 
 - `api/app/ratelimit.py`: ventana deslizante en memoria por `(IP, ruta)`, con `RateLimitMiddleware`. Límites originales: `/ready` 30/min, `/auth/login` 5/15 min, resto 120/min; respuesta `429` con `Retry-After`.
 - Todas las respuestas llevan cabeceras restrictivas (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Content-Security-Policy`) y no se exponen CORS.
-- Los tests limpian el contador con `reset_rate_limits()` en cada caso. Este mecanismo sigue siendo **en memoria y por proceso**; el lockout de login real quedó en Redis en la Fase 2.
+- Los tests limpian el contador con `reset_rate_limits()` en cada caso. El backend en memoria sigue disponible para tests y un solo worker; desde la Fase 7 `docker-compose.yml` usa Redis para compartirlo entre procesos (sección 9). El lockout de login real quedó en Redis en la Fase 2.
 
 #### 2.1.7 Cierre del Hito 0 (`b938a83`, 25 de noviembre)
 
@@ -232,7 +232,7 @@ Decisiones de diseño:
 
 - RLS controla **autenticación y ownership**; el estado de la alerta (`is_active`, `expires_at`) se filtra en la consulta, no en la política `SELECT` (ver 2.5.2).
 - Cualquier usuario autenticado puede **leer** alertas activas; insertar, modificar y borrar queda restringido al dueño.
-- Borrar una alerta ajena, inexistente, vencida o inactiva devuelve **404**, sin revelar si existe.
+- Borrar una alerta ajena o inexistente devuelve **404**, sin revelar si existe. Desde la migración `0004_alertas_borrado`, el dueño también puede borrar sus alertas vencidas o desactivadas.
 - Las respuestas no exponen `user_id` ni datos del autor.
 
 Archivos creados:
@@ -380,7 +380,7 @@ Con la línea base limpia, el paso de auditoría dejó de ser informativo: `cont
 | Servicios Docker | `api`, `postgres`, `redis`; apagados al cierre, volúmenes conservados |
 | Base real | `redalerta`, tablas `users` y `alerts` propiedad de `sentinel_migrator` |
 | Base de tests | `sentinel_test`, descartable, con PostGIS |
-| Migración actual | `0003_alertas_visibilidad (head)` |
+| Migración actual | `0004_alertas_borrado (head)` |
 
 No se hizo `push --force`, no se borraron volúmenes, no se ejecutó `docker compose down -v` ni `DROP DATABASE`. Los merges de Dependabot se hicieron por PR y con CI verde.
 
@@ -400,7 +400,7 @@ No se hizo `push --force`, no se borraron volúmenes, no se ejecutó `docker com
 10. **Tokens opacos:** no JWT. En Redis solo `sha256(token)`; clave `session:<sha256>`; TTL 7 días.
 11. **Lockout por cuenta:** 5 fallos / 15 min en Redis, aplicado también a emails inexistentes.
 12. **Respuestas genéricas:** 401 con `WWW-Authenticate: Bearer`; mismo cuerpo para usuario inexistente y clave incorrecta.
-13. **Redis aislado para tests:** DB 15 en `migrate` / `migrate-test` y en el CI; DB 0 para la API.
+13. **Redis aislado para tests:** DB 15 en `migrate-test` y en el CI; DB 0 para la API.
 14. **Sin `TODO`, placeholders vacíos, mocks sin tipar ni valores mágicos.**
 15. **Nunca commitear `.env` ni imprimir claves.** `.env` está en `.gitignore`.
 16. **No tocar Flutter** hasta que haya proyecto y SDK.
@@ -410,6 +410,10 @@ No se hizo `push --force`, no se borraron volúmenes, no se ejecutó `docker com
 20. **GUC con `nullif`:** las políticas RLS usan `(nullif(current_setting('app.current_user_id', true), ''))::uuid`. Al cerrar la transacción el GUC queda en `''`, y sin `nullif` el cast a `uuid` falla.
 21. **Contexto RLS transaccional:** `get_current_user` fija el usuario con `set_config(..., true)`. No reemplazar por un `SET` de sesión: el contexto debe morir con la transacción.
 22. **GeoAlchemy2 fijado:** `geoalchemy2==0.21.0`, sin `shapely` (no se usa en el código).
+23. **Rate limit por IP configurable:** `RATE_LIMIT_BACKEND=memory` por defecto; compose y el job de integración usan `redis`. No volver a memoria en compose: cada proceso tendría su propio contador.
+24. **Orden de publicación:** advisory lock por usuario → dedupe → cuota. El cupo se devuelve si el `INSERT` falla.
+25. **Borrado propio:** la política `DELETE` solo exige ownership (`0004_alertas_borrado`); el estado se filtra en las lecturas.
+26. **`migrate` solo con URL DDL:** la suite de integración usa `migrate-test`, que tiene además las URLs de la app y de `sentinel_test`.
 
 ---
 
@@ -424,7 +428,7 @@ curl.exe -s -i http://127.0.0.1:8000/health
 curl.exe -s -i http://127.0.0.1:8000/ready
 
 cmd /c 'docker compose run --rm --no-deps api python -m pytest -q 2>&1'
-cmd /c 'docker compose --profile migrate run --rm migrate python -m pytest -q -m integration 2>&1'
+cmd /c 'docker compose --profile migrate run --rm migrate-test python -m pytest -q -m integration 2>&1'
 
 cmd /c 'docker compose --profile migrate run --rm migrate alembic upgrade head 2>&1'
 cmd /c 'docker compose --profile migrate run --rm migrate alembic current 2>&1'
@@ -483,19 +487,17 @@ Nunca `docker compose down -v`.
 - FastAPI 0.165.0 + Starlette 1.10.0 + `httpx2` (#18); `pip-audit` pasó de 14 avisos a 0 y ahora es bloqueante.
 - `ruff` 0.17.6 con configuración propia y `ruff check .` en CI (#23); 17 hallazgos corregidos.
 - README, `AGENTS.md` e informe actualizados; PDF regenerado.
+- Fase 7 acotada cerrada en tres PRs con CI verde: #27 (`345eb61`), #28 (`7dcca0e`) y #29 (`815ebea`).
+- Migración `0004_alertas_borrado`: el dueño puede borrar sus alertas vencidas o desactivadas; `migrate` quedó solo con la URL DDL.
+- Rate limit por IP compartido en Redis, dedupe atómico con advisory lock, cuota deslizante con devolución y test de distancia desacoplado de `DEDUP_RADIO_M`.
+- Suite al cierre de la Fase 7: 38 unitarios y 49 de integración; README, `AGENTS.md`, informe y PDF actualizados.
 
 ### 7.2 Pendientes
 
 | Pendiente | Fase |
 |---|---|
-| La cuota usa ventana fija: el cupo del minuto puede consumirse en dos ráfagas consecutivas | 6 |
-| El chequeo de duplicado y el `INSERT` no son atómicos; dos peticiones idénticas simultáneas pueden pasar ambas | 6 |
-| Si el `INSERT` falla después de consumir cupo, la unidad queda consumida | 6 |
-| `test_alertas_ordenadas_por_distancia` depende de que `DEDUP_RADIO_M` siga por debajo de 111 m | 6 |
-| La política `DELETE` exige alerta activa y vigente; si el dueño debe poder limpiar vencidas, ajustarla | 7 |
-| Servicio `migrate` de desarrollo lleva `DATABASE_URL` y `TEST_MIGRATION_DATABASE_URL` para correr la suite; en producción debe llevar solo la URL DDL | 7 |
-| Rate limit por IP en memoria y por proceso | 7 |
-| Evaluar el salto a Python 3.15 (PR #20 cerrado) junto con la matriz de dependencias | 7 |
+| Evaluar el salto a Python 3.15 (PR #20 cerrado) junto con la matriz de dependencias | Decisión del usuario |
+| Job de retención automática de alertas vencidas (hoy el dueño las borra a mano) | Mejora futura |
 | Fase 4 sin alcance definido | Decisión del usuario |
 
 ---
@@ -543,7 +545,7 @@ Los archivos y sus responsabilidades están en la sección 2.5. No hay `TODO`, p
 |---|---|
 | `POST /alerts` | 201 con `id`, `kind`, `description`, `latitude`, `longitude`, `radius_m`, `created_at`, `expires_at`. Requiere sesión. |
 | `GET /alerts/nearby?lat=&lon=&radius_m=&limit=` | 200, ordenado por distancia, con `distance_m`. Usa `ST_DWithin` sobre `geography`. |
-| `DELETE /alerts/{id}` | 204 si es propia; 404 si es ajena, inexistente, vencida o inactiva. |
+| `DELETE /alerts/{id}` | 204 si es propia, aunque esté vencida o desactivada; 404 si es ajena o inexistente. |
 
 ### 8.6 Tests
 
@@ -564,7 +566,7 @@ Cierre: PR mergeado con squash (`ed9b214`, `fcf4b16`), CI verde y rama local/rem
 ### 8.8 Riesgos residuales
 
 - Toda lectura nueva de `alerts` debe filtrar `is_active` y `expires_at > now()`, o mostrará alertas vencidas.
-- La política `DELETE` exige que la alerta esté activa y vigente: el dueño no puede borrar una vencida (devuelve 404).
+- Desde la migración `0004_alertas_borrado`, el dueño puede borrar también sus alertas vencidas o desactivadas; RLS sigue aislando por dueño.
 - `ST_DWithin` sobre `geography` usa esferoide; los tests usan márgenes amplios.
 - `FORCE RLS` también afecta al dueño de la tabla; no es problema porque solo corre DDL.
 
@@ -574,18 +576,71 @@ Cierre: PR mergeado con squash (`ed9b214`, `fcf4b16`), CI verde y rama local/rem
 
 | Archivo | Contenido |
 |---|---|
-| `api/app/limits.py` | Cuota por usuario en Redis con un script Lua atómico: 3/min y 10/h, ventana fija, `Retry-After` desde el `TTL`. |
+| `api/app/limits.py` | Cuota por usuario en Redis con un script Lua atómico: 3/min y 10/h. La Fase 7 la pasó a ventana deslizante y agregó devolución de cupo (sección 9). |
 | `api/app/services/alerts.py` | `existe_similar` (100 m / 30 min, sin filtrar `is_active`), punto WKT en formato fijo y desempate por `created_at` en el orden por distancia. |
 | `api/app/routers/alerts.py` | Dependencia `_verificar_publicacion`: 409 si hay duplicado, 429 con `Retry-After` si no hay cupo. |
 | `api/tests/test_alert_limits.py` | 11 tests de integración contra PostGIS y Redis DB 15. |
 
-Decisiones: la cuota usa constantes de módulo como `sessions.py`, no `Settings`; el 409 no devuelve el `id` de la alerta existente para no convertirse en oráculo de enumeración; el chequeo de duplicado y el `INSERT` no son atómicos y se acepta la ventana de milisegundos.
+Decisiones: la cuota usa constantes de módulo como `sessions.py`, no `Settings`; el 409 no devuelve el `id` de la alerta existente para no convertirse en oráculo de enumeración. El chequeo de duplicado y el `INSERT` no eran atómicos; la Fase 7 los serializó con un advisory lock por usuario (sección 9).
 
 Cierre: PR #11 mergeado con squash (`f07a8de`), CI verde y rama eliminada. Desde ese cierre, `main` exige PR y los 3 checks estrictos.
 
 ---
 
-## 9. Prompt de traspaso para otro agente
+## 9. Fase 7 — Endurecimiento acotado (2 de diciembre)
+
+Se cerró en tres PRs, cada uno con los 3 checks estrictos y squash:
+
+| PR | Commit | Cambio |
+|---|---|---|
+| #27 | `345eb61` | Migración `0004`: el dueño puede borrar sus alertas vencidas o desactivadas. `migrate` queda solo con `MIGRATION_DATABASE_URL`. El test de distancia deja de depender de `DEDUP_RADIO_M`. |
+| #28 | `7dcca0e` | Rate limit por IP compartido en Redis (`RATE_LIMIT_BACKEND`), con ventana deslizante y fail-open con cortacircuito. |
+| #29 | `815ebea` | Dedupe atómico con `pg_advisory_xact_lock` por usuario, cuota deslizante y devolución de cupo si falla el `INSERT`. |
+
+### 9.1 Rate limit distribuido
+
+`ratelimit.py` separa el contador en `MemoryStore` (tests y un solo worker) y `RedisStore` (varios workers o réplicas). `RATE_LIMIT_BACKEND` elige el backend y por defecto es `memory`; `docker-compose.yml` y el job de integración usan `redis`.
+
+`RedisStore` usa un sorted set con script Lua atómico y el `TIME` de Redis, no el reloj de cada proceso. Si Redis falla, la petición se permite, se registra un warning y se abre un cortacircuito de 5 s para no sumar la espera del socket a cada request. Es seguro porque las sesiones también viven en Redis: sin Redis, la autenticación ya no funciona.
+
+### 9.2 Atomicidad de la deduplicación y cuota
+
+`_verificar_publicacion` toma `pg_advisory_xact_lock(hashtext('alerts:' || user_id))` antes de consultar duplicados. El lock es por usuario, se libera en el commit o el rollback y el `statement_timeout` de 3 s acota la espera. Dos peticiones idénticas simultáneas devuelven una `201` y una `409`.
+
+`limits.py` pasó de contadores fijos con `INCR` a sorted sets con ventana deslizante de 60 s y 1 h. Un rechazo no agrega el miembro, así que no consume cupo, y el `Retry-After` sale del miembro más viejo de la ventana que bloqueó. Si el `INSERT`/commit falla después de cobrar, el endpoint quita el miembro exacto de ambas ventanas (`ZREM`) y propaga el error.
+
+### 9.3 Borrado y credenciales DDL
+
+La migración `0004_alertas_borrado` reemplaza la política `alerts_delete`: pasa de `user_id = current_user AND is_active AND expires_at > now()` a solo `user_id = current_user`. El dueño puede limpiar sus alertas vencidas o desactivadas; RLS sigue impidiendo borrar las ajenas. El `downgrade` restaura la política anterior.
+
+El servicio `migrate` de `docker-compose.yml` quedó solo con `MIGRATION_DATABASE_URL`. La suite de integración usa `migrate-test`, que conserva la URL DDL de `sentinel_test` y la URL de la app. Así producción no lleva credenciales que no necesita.
+
+### 9.4 Verificación
+
+```text
+ruff check .                                  All checks passed
+unitarios (memory)                            38 passed
+integración (Docker, dos corridas)            49 passed / 49 passed
+migrate (slim) alembic upgrade head           0003 → 0004 aplicada
+migrate (slim) alembic check                  No new upgrade operations detected
+docker compose config -q                      OK
+30 peticiones a /ready                        200
+petición 31 a /ready                          429, Retry-After: 60
+/ready tras reiniciar el proceso              429, Retry-After: 43
+```
+
+El último punto demuestra que el contador del rate limit sobrevive al reinicio del proceso, es decir, que el estado es compartido.
+
+### 9.5 Riesgos residuales
+
+- Si Redis cae, el rate limit por IP queda en fail-open. Las sesiones también fallan, así que la exposición es acotada.
+- El advisory lock serializa las publicaciones de un mismo usuario. Bajo muchas peticiones concurrentes, la espera puede agotar el `statement_timeout` y devolver 500; no afecta la integridad.
+- No hay job de retención: las alertas vencidas permanecen hasta que el dueño las borra. Un job automático queda como mejora futura.
+- Python 3.15 sigue diferido: la imagen y las dependencias no se validaron contra esa versión.
+
+---
+
+## 10. Prompt de traspaso para otro agente
 
 Copiar y pegar el bloque siguiente:
 
@@ -596,14 +651,15 @@ REPOSITORIO Y ESTADO
 - Repo: https://github.com/arielbri0723-design/sentinel-api-backend
 - Local: C:\Users\ariel\Downloads\red-alerta-hito0\red-alerta
 - Rama actual: main (sincronizada con origin/main)
-- Último commit funcional en origin/main: b003c0b chore(deps): bump sqlalchemy from 2.0.58 to 2.1.9 in /api (#22); el HEAD incluye el cierre de documentación
+- Último commit funcional en origin/main: 815ebea fix(alerts): atomicidad de dedupe y cuota deslizante con devolucion (#29)
 - Hito 0: terminado (38f3755 a b938a83). Historia completa del esqueleto y los 20 cambios iniciales en docs/INFORME_HITO1.md sección 2.1; no hace falta reconstruirla.
 - Fases 1, 2 y 3: terminadas, mergeadas y con CI verde. Detalle en las secciones 2.2, 2.4 y 2.5 del informe.
 - Fase 6 (documentación): completada; README, AGENTS.md, informe y PDF actualizados.
-- Fase 5: cerrada. Dependencias al día (#1 a #7, #18, #21 y #22), pip-audit en 0 y bloqueante, y ruff en CI (#23). #20 (Python 3.15) cerrado y diferido a Fase 7.
+- Fase 5: cerrada. Dependencias al día (#1 a #7, #18, #21 y #22), pip-audit en 0 y bloqueante, y ruff en CI (#23). #20 (Python 3.15) cerrado y diferido.
+- Fase 7 (endurecimiento acotado): completada en #27, #28 y #29. Rate limit distribuido en Redis, dedupe atómico con advisory lock, cuota deslizante con devolución, DELETE de alertas propias y migrate solo con URL DDL. Detalle en la sección 9.
 - Protección de main: PR obligatorio + checks pytest (Python 3.12), integración (Postgres + Redis) e imagen Docker, estrictos; force push y borrado bloqueados.
-- Migración actual: 0003_alertas_visibilidad (head).
-- Tests: 37 unitarios + 44 de integración verdes (incluye arranque real de uvicorn). alembic check limpio. /ready con database/postgis/redis en true.
+- Migración actual: 0004_alertas_borrado (head).
+- Tests: 38 unitarios + 49 de integración verdes (incluye arranque real de uvicorn). alembic check limpio. /ready con database/postgis/redis en true.
 - pip-audit: 0 avisos en las dependencias fijadas; el paso es bloqueante. Antes eran 14 avisos en starlette 0.41.3; #18 subió FastAPI/starlette.
 - Docker Desktop puede estar apagado tras un reinicio: esperar a que el daemon responda antes de build.
 
@@ -612,7 +668,7 @@ REGLAS INQUEBRANTABLES
 2. No commitear secretos ni imprimir claves, tokens ni URLs con contraseña. .env está en .gitignore.
 3. No ejecutar docker compose down -v, DROP DATABASE ni push --force sin confirmación.
 4. Una sola capa de datos: SQLAlchemy 2.1 síncrono + Alembic. Nada de psycopg crudo para la misma entidad.
-5. api solo tiene DATABASE_URL con sentinel_app, sin credenciales DDL. Las migraciones corren en migrate/migrate-test con MIGRATION_DATABASE_URL.
+5. api solo tiene DATABASE_URL con sentinel_app, sin credenciales DDL. El servicio migrate corre solo con MIGRATION_DATABASE_URL; migrate-test es el único con las URLs de la app y de sentinel_test.
 6. Cada fase termina con tests verdes, CI verde y un commit temático. No mezclar fases. No push sin permiso.
 7. No tocar Flutter. ruff ya está integrado; no agregar otras herramientas sin una fase aprobada.
 8. README/AGENTS.md se actualizan al cerrar documentación, no en cada cambio de código.
@@ -624,10 +680,11 @@ DECISIONES YA FIJADAS
 - migrations/env.py ignora spatial_ref_sys, layer y topology en autogenerate.
 - Auth: Argon2id con hash señuelo, tokens opacos de 256 bits, solo SHA-256 en Redis, TTL 7 días, lockout 5/15 min con counter para todos los emails, 401 genérico con WWW-Authenticate.
 - Redis DB 15 para tests, DB 0 para la API.
-- Alertas: RLS controla autenticación y ownership; is_active y expires_at se filtran en la consulta (migración 0003). No moverlos a la política SELECT.
+- Alertas: RLS controla autenticación y ownership; is_active y expires_at se filtran en la consulta (migración 0003). No moverlos a la política SELECT. La política DELETE solo exige ownership (migración 0004).
 - Políticas RLS: (nullif(current_setting('app.current_user_id', true), ''))::uuid.
 - geoalchemy2==0.21.0, sin shapely.
-- El middleware de rate limit por IP es en memoria y por proceso: no reemplazar en esta fase.
+- Rate limit por IP: RATE_LIMIT_BACKEND elige memory o redis; compose y el job de integración usan redis. No volver a memory en compose.
+- POST /alerts: advisory lock por usuario, luego dedupe y por último cupo. La cuota es deslizante y devuelve el cupo si el INSERT falla.
 
 COMANDOS QUE FUNCIONAN (PowerShell, usar cmd /c '... 2>&1')
 - docker compose up -d --build
@@ -650,16 +707,16 @@ ERRORES YA RESUELTOS (no repetir)
 
 TAREA SIGUIENTE
 No iniciar una fase nueva sin que el usuario lo indique. Pendientes conocidos (sección 7 del informe):
-- Fase 6: quedan mejoras menores (atomicidad del dedupe, ventana deslizante, test acoplado a DEDUP_RADIO_M).
-- Fase 7: endurecimiento para producción (separar la URL DDL del servicio migrate, rate limit por IP distribuido).
-La Fase 4 no está detallada en este informe: si el usuario la menciona, pedir el alcance antes de codificar.
+- Fase 4: no está detallada en este informe; pedir el alcance antes de codificar.
+- Python 3.15: diferido; evaluar junto con la matriz de dependencias.
+- Job de retención de alertas vencidas: mejora futura, no implementado.
 
-Si algo es ambiguo, preguntar. Si es un detalle menor, elegir la opción más segura y anotarla para Fase 6.
+Si algo es ambiguo, preguntar. Si es un detalle menor, elegir la opción más segura y anotarla en el informe.
 ~~~
 
 ---
 
-## 10. Cómo retomar
+## 11. Cómo retomar
 
 ```powershell
 cd C:\Users\ariel\Downloads\red-alerta-hito0\red-alerta

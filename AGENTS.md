@@ -21,7 +21,11 @@ está en desarrollo; ya incluye autenticación y alertas geolocalizadas, pero no
   - Adelanto de Fase 6: cuota de publicación por cuenta (3/min, 10/h) y
     deduplicación de duplicados cercanos (100 m / 30 min).
 - Fase 6 (documentación) completada: README, AGENTS.md, informe y PDF al día.
-- Pendiente: Fase 7 (endurecimiento). Las Fases 5 y 6 están cerradas: dependencias al día, `pip-audit` en 0 y bloqueante, y `ruff` en CI.
+- Fase 7 (endurecimiento acotado) completada: rate limit por IP compartido en
+  Redis, dedupe atómico con advisory lock por usuario, cuota deslizante con
+  devolución de cupo, borrado de alertas propias vencidas y servicio `migrate`
+  solo con la URL DDL. Python 3.15 sigue diferido.
+- Pendiente: definir el alcance de la Fase 4.
 - Detalle completo y prompt de traspaso: `docs/INFORME_HITO1.md`.
 
 ## Comandos
@@ -58,9 +62,10 @@ docker compose logs -f api
 - `main` está protegida: PR obligatorio y checks `pytest (Python 3.12)`, `integración (Postgres + Redis)` e `imagen Docker` estrictos; sin force push ni borrado.
 - RLS controla autenticación y ownership; `is_active` y `expires_at` se filtran en la consulta. No mover ese filtro a la política `SELECT`.
 - Toda lectura nueva de `alerts` debe incluir `is_active` y `expires_at > now()`.
-- `POST /alerts` pasa por `_verificar_publicacion` (`api/app/routers/alerts.py`): deduplica primero y cobra cupo después. Ese orden es deliberado; invertirlo quema cupo en un doble toque y corre la consulta de duplicado sin el GUC de RLS.
+- `POST /alerts` pasa por `_verificar_publicacion` (`api/app/routers/alerts.py`): toma un `pg_advisory_xact_lock` por usuario, deduplica y recién después cobra cupo. Ese orden es deliberado; invertirlo quema cupo en un doble toque y corre la consulta de duplicado sin el GUC de RLS. El lock se libera en el commit o el rollback.
 - `existe_similar` no filtra por `is_active` a propósito: desactivar y republicar sería el bypass obvio.
-- La cuota vive en `api/app/limits.py` con constantes de módulo, igual que `sessions.py`. No la muevas a `Settings` sin un commit aparte.
+- La cuota vive en `api/app/limits.py` con constantes de módulo, igual que `sessions.py`. Usa sorted sets con ventana deslizante y devuelve el miembro exacto si el `INSERT` falla. No la muevas a `Settings` sin un commit aparte.
+- La política `DELETE` solo exige ownership: el dueño puede borrar sus alertas activas, vencidas o desactivadas. RLS sigue impidiendo borrar las ajenas.
 - `SessionLocal` usa `expire_on_commit=False` porque los servicios hacen `commit()` dentro de la transacción donde RLS fijó el GUC. Es un requisito de RLS, no una preferencia de rendimiento.
 
 ## Entorno y datos (importante)
