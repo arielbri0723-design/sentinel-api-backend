@@ -38,7 +38,7 @@ docker compose run --rm --no-deps api ruff check .
 
 # tests de integración (requieren Postgres y Redis arriba)
 docker compose up -d
-docker compose --profile migrate run --rm migrate python -m pytest -q -m integration
+docker compose --profile migrate run --rm migrate-test python -m pytest -q -m integration
 
 # estado y logs
 docker compose ps
