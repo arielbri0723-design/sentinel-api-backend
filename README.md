@@ -13,7 +13,8 @@ Todavía no incluye la app móvil.
   - **Fase 1:** capa de datos con SQLAlchemy 2.x y Alembic, tabla `users`, roles separados para la API y las migraciones.
   - **Fase 2:** registro, login, logout y sesiones opacas en Redis, con Argon2id, lockout y rate limit.
   - **Fase 3:** alertas con `geography(Point,4326)`, búsqueda por cercanía y RLS de Postgres.
-- **Próximo:** Fase 7 (endurecimiento). Las Fases 5 y 6 están cerradas: dependencias al día, `pip-audit` en 0 y bloqueante, y `ruff` en CI.
+- **Fase 7 (completada):** rate limit por IP compartido en Redis, dedupe atómico con advisory lock por usuario, cuota deslizante con devolución de cupo y borrado de alertas propias. Las Fases 5 y 6 están cerradas: dependencias al día, `pip-audit` en 0 y bloqueante, y `ruff` en CI.
+- **Fase 4 (en curso):** ciclo de vida y confianza de alertas. El PR 1 (detalle, historial propio, paginación y cierre/extensión) está implementado; confirmaciones y reportes quedan para los PR 2 y 3. Detalle en `docs/FASE4.md`.
 - **CI:** `main` protegida con PR obligatorio y 3 checks estrictos (`pytest`, `integración`, `imagen Docker`); el job de tests corre `ruff` y `pip-audit` como pasos bloqueantes.
 
 ## Tecnologías
@@ -41,14 +42,14 @@ sentinel-api-backend/
 │   │   │   ├── base.py         # DeclarativeBase de SQLAlchemy
 │   │   │   └── user.py         # modelo User
 │   │   ├── routers/
-│   │   │   ├── alerts.py       # POST /alerts, GET /alerts/nearby, DELETE
+│   │   │   ├── alerts.py       # crear, cercanas, detalle, historial y PATCH
 │   │   │   ├── auth.py         # registro, login, logout y /auth/me
 │   │   │   └── health.py
 │   │   ├── schemas/
-│   │   │   ├── alert.py        # validación de alertas
+│   │   │   ├── alert.py        # validación y schemas de alertas
 │   │   │   └── auth.py         # validación de auth
 │   │   ├── services/
-│   │   │   ├── alerts.py       # crear, buscar cercanas y borrar
+│   │   │   ├── alerts.py       # crear, buscar, leer y actualizar alertas
 │   │   │   └── auth.py         # registro, login y logout
 │   │   ├── cache.py           # cliente Redis y chequeo de salud
 │   │   ├── config.py          # configuración desde el entorno
@@ -93,6 +94,9 @@ sentinel-api-backend/
 │   ├── alembic.ini
 │   ├── pytest.ini
 │   └── requirements.txt
+├── docs/
+│   ├── FASE4.md              # bitácora de la fase 4
+│   └── INFORME_HITO1.md      # informe completo del hito
 ├── .env.example
 ├── .gitignore
 ├── docker-compose.yml
@@ -192,10 +196,13 @@ Los tokens son opacos (no JWT): en Redis solo se guarda su SHA-256, con TTL de 7
 ### Alertas
 
 - `POST /alerts` → 201. Cuerpo: `kind`, `description`, `latitude`, `longitude`, `radius_m` y `expires_at` opcional (máximo 7 días). Devuelve 409 si el mismo usuario ya publicó esa categoría a menos de 100 m en los últimos 30 minutos, y 429 con `Retry-After` si agotó la cuota de 3 por minuto o 10 por hora.
-- `GET /alerts/nearby?lat=&lon=&radius_m=&limit=` → 200, alertas activas ordenadas por distancia, con `distance_m`.
+- `GET /alerts/nearby?lat=&lon=&radius_m=&limit=` → 200, alertas activas ordenadas por distancia, con `distance_m` y `status`.
+- `GET /alerts/{id}` → 200 con el detalle y `status` (`active`, `expired` o `closed`). Una alerta vencida o cerrada solo la ve su dueño; para el resto devuelve 404.
+- `GET /alerts/mine?status=&limit=&offset=` → 200, historial propio en cualquier estado. `status` es opcional (`active`, `expired`, `closed`), `limit` va de 1 a 100 (por defecto 20) y `offset` desde 0.
+- `PATCH /alerts/{id}` → 200. El dueño extiende `expires_at` (futuro, máximo 7 días) o cierra con `is_active=false`. Solo sobre alertas activas: si ya venció o está cerrada devuelve 409; si es ajena o inexistente, 404.
 - `DELETE /alerts/{id}` → 204 si la alerta es propia, aunque esté vencida o desactivada; 404 si es ajena o inexistente.
 
-Las alertas activas las ve cualquier usuario autenticado; crear y borrar queda limitado al dueño mediante RLS de Postgres.
+Las alertas activas las ve cualquier usuario autenticado; el detalle de una vencida o cerrada y el historial propio quedan limitados al dueño. Crear, actualizar y borrar también quedan limitados al dueño mediante RLS de Postgres.
 
 La cuota de publicación se controla por cuenta y vive en Redis, con un script Lua que poda, evalúa y agrega las dos ventanas deslizantes en un solo viaje atómico. Un `pg_advisory_xact_lock` por usuario serializa la deduplicación y el `INSERT`: dos peticiones idénticas simultáneas devuelven una 201 y una 409. La deduplicación consulta la misma transacción donde RLS tiene el usuario fijado, y no filtra por `is_active`: si lo hiciera, desactivar una alerta y volver a publicarla sería el bypass más obvio. El 409 no devuelve el `id` de la alerta existente, para no convertirse en un oráculo de enumeración por sondeo de coordenadas.
 
@@ -216,7 +223,7 @@ docker compose up -d
 docker compose --profile migrate run --rm migrate-test python -m pytest -q -m integration
 ```
 
-Al cierre de la Fase 7 la suite tiene **38 tests unitarios** y **49 de integración**. Uno de los de integración levanta uvicorn real en un subproceso y valida `/health` y `/ready`.
+Al cierre del PR 1 de la Fase 4 la suite tiene **46 tests unitarios** y **64 de integración**. Uno de los de integración levanta uvicorn real en un subproceso y valida `/health` y `/ready`.
 
 El comando `docker compose run --rm api python -m pytest -m integration` **no** sirve: la API no recibe `MIGRATION_DATABASE_URL` a propósito.
 
