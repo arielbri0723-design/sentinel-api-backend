@@ -55,9 +55,9 @@ sentinel-api-backend/
 │   │   ├── database.py        # engine, sesiones y conexión a Postgres
 │   │   ├── db.py              # chequeos de /ready
 │   │   ├── dependencies.py    # usuario actual y contexto RLS
-│   │   ├── limits.py          # cuota de publicación por usuario en Redis
+│   │   ├── limits.py          # cuota deslizante de publicación en Redis
 │   │   ├── main.py
-│   │   ├── ratelimit.py       # límite de peticiones por IP
+│   │   ├── ratelimit.py       # límite por IP en memoria o Redis
 │   │   ├── security.py        # Argon2id y tokens opacos
 │   │   └── sessions.py        # sesiones y lockout en Redis
 │   ├── db/
@@ -68,7 +68,8 @@ sentinel-api-backend/
 │   │   ├── versions/
 │   │   │   ├── 0001_usuarios.py            # crea la tabla users
 │   │   │   ├── 0002_alertas.py             # crea alerts, RLS y políticas
-│   │   │   └── 0003_alertas_visibilidad.py # desacopla la visibilidad del estado
+│   │   │   ├── 0003_alertas_visibilidad.py # desacopla la visibilidad del estado
+│   │   │   └── 0004_alertas_borrado.py     # permite borrar alertas propias vencidas
 │   │   ├── env.py
 │   │   └── script.py.mako
 │   ├── tests/
@@ -84,6 +85,7 @@ sentinel-api-backend/
 │   │   ├── test_migrations.py      # upgrade/downgrade en sentinel_test
 │   │   ├── test_permisos_db.py     # la API no puede hacer DDL
 │   │   ├── test_ratelimit.py
+│   │   ├── test_ratelimit_redis.py  # integración del límite compartido
 │   │   ├── test_security.py        # hash y tokens
 │   │   └── test_user_model.py
 │   ├── .dockerignore
@@ -191,11 +193,11 @@ Los tokens son opacos (no JWT): en Redis solo se guarda su SHA-256, con TTL de 7
 
 - `POST /alerts` → 201. Cuerpo: `kind`, `description`, `latitude`, `longitude`, `radius_m` y `expires_at` opcional (máximo 7 días). Devuelve 409 si el mismo usuario ya publicó esa categoría a menos de 100 m en los últimos 30 minutos, y 429 con `Retry-After` si agotó la cuota de 3 por minuto o 10 por hora.
 - `GET /alerts/nearby?lat=&lon=&radius_m=&limit=` → 200, alertas activas ordenadas por distancia, con `distance_m`.
-- `DELETE /alerts/{id}` → 204 si la alerta es propia; 404 si es ajena, inexistente, vencida o inactiva.
+- `DELETE /alerts/{id}` → 204 si la alerta es propia, aunque esté vencida o desactivada; 404 si es ajena o inexistente.
 
 Las alertas activas las ve cualquier usuario autenticado; crear y borrar queda limitado al dueño mediante RLS de Postgres.
 
-La cuota de publicación se controla por cuenta y vive en Redis, con un script Lua que incrementa y evalúa las dos ventanas en un solo viaje atómico. La deduplicación consulta la misma transacción donde RLS tiene el usuario fijado, y no filtra por `is_active`: si lo hiciera, desactivar una alerta y volver a publicarla sería el bypass más obvio. El 409 no devuelve el `id` de la alerta existente, para no convertirse en un oráculo de enumeración por sondeo de coordenadas.
+La cuota de publicación se controla por cuenta y vive en Redis, con un script Lua que poda, evalúa y agrega las dos ventanas deslizantes en un solo viaje atómico. Un `pg_advisory_xact_lock` por usuario serializa la deduplicación y el `INSERT`: dos peticiones idénticas simultáneas devuelven una 201 y una 409. La deduplicación consulta la misma transacción donde RLS tiene el usuario fijado, y no filtra por `is_active`: si lo hiciera, desactivar una alerta y volver a publicarla sería el bypass más obvio. El 409 no devuelve el `id` de la alerta existente, para no convertirse en un oráculo de enumeración por sondeo de coordenadas.
 
 La documentación automática (`/docs`, `/redoc`, `/openapi.json`) está desactivada a propósito.
 
@@ -214,7 +216,7 @@ docker compose up -d
 docker compose --profile migrate run --rm migrate-test python -m pytest -q -m integration
 ```
 
-Al cierre del Hito 1 la suite tiene **37 tests unitarios** y **44 de integración**. Uno de los de integración levanta uvicorn real en un subproceso y valida `/health` y `/ready`.
+Al cierre de la Fase 7 la suite tiene **38 tests unitarios** y **49 de integración**. Uno de los de integración levanta uvicorn real en un subproceso y valida `/health` y `/ready`.
 
 El comando `docker compose run --rm api python -m pytest -m integration` **no** sirve: la API no recibe `MIGRATION_DATABASE_URL` a propósito.
 
@@ -228,8 +230,8 @@ En cada push a `main` y en cada pull request, GitHub Actions corre tres jobs en 
 - Las migraciones usan un rol aparte, `sentinel_migrator`, con `CREATE` solo en el esquema `public`. La API nunca recibe esa clave.
 - Las contraseñas se guardan con Argon2id; los tokens de sesión son opacos y en Redis solo queda su SHA-256.
 - Las alertas usan RLS: sin sesión no se devuelve ninguna fila y solo el dueño puede crear o borrar. El estado de la alerta se filtra en la consulta, no en la política.
-- `/ready` acepta hasta 30 peticiones por minuto por IP (429 y `Retry-After` después); el resto de las rutas, 120. `/auth/login` y `/auth/register` aceptan 5 intentos cada 15 minutos. Las respuestas llevan headers de seguridad y no exponen CORS.
-- `POST /alerts` suma a ese límite por IP una cuota por cuenta en Redis: 3 publicaciones por minuto y 10 por hora, con `Retry-After` desde el `TTL`. El middleware por IP vive en memoria y no distingue usuarios; esta capa sí, y comparte estado entre workers.
+- `/ready` acepta hasta 30 peticiones por minuto por IP (429 y `Retry-After` después); el resto de las rutas, 120. `/auth/login` y `/auth/register` aceptan 5 intentos cada 15 minutos. Las respuestas llevan headers de seguridad y no exponen CORS. El backend del límite es `memory` por defecto; `docker-compose.yml` usa `redis` para compartirlo entre procesos.
+- `POST /alerts` suma a ese límite por IP una cuota por cuenta en Redis: 3 publicaciones por minuto y 10 por hora, con ventana deslizante y `Retry-After` desde el miembro más viejo. Un rechazo no consume cupo y, si el `INSERT` falla, el cupo se devuelve. El middleware por IP no distingue usuarios; esta capa sí, y comparte estado entre workers.
 - El contenedor de la API corre como usuario sin privilegios (`appuser`), no como root.
 - Redis exige contraseña y guarda sus datos con persistencia AOF.
 - Las contraseñas viven en `.env`, que está en `.gitignore`.
