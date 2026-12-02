@@ -126,10 +126,13 @@ def test_alerta_cercana_se_encuentra_y_lejana_no(cliente, usuario_a):
 
 def test_alertas_ordenadas_por_distancia(cliente, usuario_a):
     _, cabecera = usuario_a
+    # Otro `kind` evita que el test dependa de que DEDUP_RADIO_M quede por
+    # debajo de la distancia entre ambas alertas.
     _crear_alerta(
         cliente,
         cabecera,
         description="Alerta lejana",
+        kind="obra",
         latitude=LATITUD + 0.001,
     )
     _crear_alerta(cliente, cabecera, description="Alerta cercana")
@@ -143,7 +146,7 @@ def test_alertas_ordenadas_por_distancia(cliente, usuario_a):
     assert 100 < distancias[1] < 120
 
 
-def test_alerta_vencida_desaparece_y_no_se_puede_borrar(cliente, usuario_a):
+def test_alerta_vencida_desaparece_y_el_dueno_puede_borrarla(cliente, usuario_a):
     usuario_id, cabecera = usuario_a
     creada = _crear_alerta(cliente, cabecera).json()
 
@@ -160,10 +163,12 @@ def test_alerta_vencida_desaparece_y_no_se_puede_borrar(cliente, usuario_a):
 
     assert _cercanas(cliente, cabecera).json() == []
     borrado = cliente.delete(f"/alerts/{creada['id']}", headers=cabecera)
-    assert borrado.status_code == 404
+    assert borrado.status_code == 204
 
 
-def test_alerta_desactivada_desaparece_del_listado(cliente, usuario_a):
+def test_alerta_desactivada_desaparece_y_el_dueno_puede_borrarla(
+    cliente, usuario_a
+):
     usuario_id, cabecera = usuario_a
     creada = _crear_alerta(cliente, cabecera).json()
 
@@ -177,6 +182,9 @@ def test_alerta_desactivada_desaparece_del_listado(cliente, usuario_a):
         session.commit()
 
     assert _cercanas(cliente, cabecera).json() == []
+
+    borrado = cliente.delete(f"/alerts/{creada['id']}", headers=cabecera)
+    assert borrado.status_code == 204
 
 
 def test_otro_usuario_no_puede_borrar_una_alerta_ajena(cliente, usuario_a):

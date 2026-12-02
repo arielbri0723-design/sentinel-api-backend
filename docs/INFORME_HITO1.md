@@ -632,7 +632,7 @@ DECISIONES YA FIJADAS
 COMANDOS QUE FUNCIONAN (PowerShell, usar cmd /c '... 2>&1')
 - docker compose up -d --build
 - cmd /c 'docker compose run --rm --no-deps api python -m pytest -q 2>&1'
-- cmd /c 'docker compose --profile migrate run --rm migrate python -m pytest -q -m integration 2>&1'
+- cmd /c 'docker compose --profile migrate run --rm migrate-test python -m pytest -q -m integration 2>&1'
 - cmd /c 'docker compose --profile migrate run --rm migrate alembic upgrade head 2>&1'
 - cmd /c 'docker compose --profile migrate run --rm migrate alembic check 2>&1'
 - cmd /c 'docker compose --profile migrate run --rm migrate-test alembic downgrade base 2>&1'

@@ -207,11 +207,11 @@ Los tests de la API simulan las dependencias, así que no necesitan Postgres ni 
 docker compose run --rm --no-deps api python -m pytest -q
 ```
 
-Los tests de integración (marcados `integration`) sí hablan con Postgres y Redis reales, y requieren los servicios arriba. Se ejecutan en el servicio `migrate`, que es el único que tiene la URL con permisos DDL para probar las migraciones:
+Los tests de integración (marcados `integration`) sí hablan con Postgres y Redis reales, y requieren los servicios arriba. Se ejecutan en el servicio `migrate-test`, que tiene la URL DDL de la base descartable para probar las migraciones:
 
 ```bash
 docker compose up -d
-docker compose --profile migrate run --rm migrate python -m pytest -q -m integration
+docker compose --profile migrate run --rm migrate-test python -m pytest -q -m integration
 ```
 
 Al cierre del Hito 1 la suite tiene **37 tests unitarios** y **44 de integración**. Uno de los de integración levanta uvicorn real en un subproceso y valida `/health` y `/ready`.
