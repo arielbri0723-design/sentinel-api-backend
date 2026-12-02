@@ -97,6 +97,7 @@ jobs:
       MIGRATION_DATABASE_URL: postgresql://sentinel_migrator:ci-migrator-solo-test@localhost:5432/sentinel
       TEST_MIGRATION_DATABASE_URL: postgresql://sentinel_migrator:ci-migrator-solo-test@localhost:5432/sentinel_test
       REDIS_URL: redis://localhost:6379/15
+      RATE_LIMIT_BACKEND: redis
     steps:
       - uses: actions/checkout@v7
 
