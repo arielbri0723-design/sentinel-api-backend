@@ -1,7 +1,7 @@
 """Schemas de creación y consulta de alertas."""
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -16,7 +16,7 @@ VIGENCIA_MAXIMA = timedelta(days=7)
 
 
 def _expira_por_defecto() -> datetime:
-    return datetime.now(timezone.utc) + VIGENCIA_POR_DEFECTO
+    return datetime.now(UTC) + VIGENCIA_POR_DEFECTO
 
 
 class AlertCreate(BaseModel):
@@ -42,7 +42,7 @@ class AlertCreate(BaseModel):
         if valor.tzinfo is None or valor.utcoffset() is None:
             raise ValueError("expires_at debe incluir zona horaria")
 
-        ahora = datetime.now(timezone.utc)
+        ahora = datetime.now(UTC)
         if valor <= ahora:
             raise ValueError("expires_at debe estar en el futuro")
         if valor > ahora + VIGENCIA_MAXIMA:

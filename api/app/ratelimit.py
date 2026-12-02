@@ -3,6 +3,7 @@
 import threading
 import time
 from collections import defaultdict, deque
+from typing import ClassVar
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -32,12 +33,12 @@ def limpiar_historial(limiter: "RateLimitMiddleware") -> None:
 class RateLimitMiddleware(BaseHTTPMiddleware):
     """ ventana deslizante por (IP, ruta): /ready y /auth/login son estrictos. """
 
-    LIMITS = {
+    LIMITS: ClassVar[dict[str, tuple[int, int]]] = {
         "/ready": (30, 60),
         "/auth/login": (5, 900),
         "/auth/register": (5, 900),
     }
-    DEFAULT = (120, 60)
+    DEFAULT: ClassVar[tuple[int, int]] = (120, 60)
 
     def __init__(self, app):
         super().__init__(app)

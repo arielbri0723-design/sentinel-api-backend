@@ -1,7 +1,7 @@
 """Tests de integración de alertas con PostGIS y RLS reales."""
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -152,7 +152,7 @@ def test_alerta_vencida_desaparece_y_no_se_puede_borrar(cliente, usuario_a):
             update(Alert)
             .where(Alert.id == uuid.UUID(creada["id"]))
             .values(
-                expires_at=datetime.now(timezone.utc) - timedelta(minutes=1)
+                expires_at=datetime.now(UTC) - timedelta(minutes=1)
             )
         )
         assert resultado.rowcount == 1
@@ -208,7 +208,7 @@ def test_no_se_puede_insertar_una_alerta_a_nombre_de_otro(cliente, usuario_a):
                 description="Intento de suplantación",
                 location=WKTElement(f"POINT({LONGITUD} {LATITUD})", srid=4326),
                 radius_m=500,
-                expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+                expires_at=datetime.now(UTC) + timedelta(hours=1),
             )
         )
         with pytest.raises(DBAPIError):

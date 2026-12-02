@@ -1,0 +1,9 @@
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "E501", "F", "I", "B", "UP", "SIM", "RUF"]
+# FastAPI resuelve las dependencias en los valores por defecto de los
+# parámetros; es el patrón oficial y no un descuido.
+ignore = ["B008"]
