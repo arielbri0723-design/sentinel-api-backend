@@ -13,8 +13,8 @@ Todavía no incluye la app móvil.
   - **Fase 1:** capa de datos con SQLAlchemy 2.0 y Alembic, tabla `users`, roles separados para la API y las migraciones.
   - **Fase 2:** registro, login, logout y sesiones opacas en Redis, con Argon2id, lockout y rate limit.
   - **Fase 3:** alertas con `geography(Point,4326)`, búsqueda por cercanía y RLS de Postgres.
-- **Próximo:** Fase 5 (instalar `ruff`) y Fase 7 (endurecimiento). Las dependencias están al día, `pip-audit` quedó en 0 y es bloqueante, y la Fase 6 está cerrada.
-- **CI:** `main` protegida con PR obligatorio y 3 checks estrictos (`pytest`, `integración`, `imagen Docker`); `pip-audit` bloquea el job de tests.
+- **Próximo:** Fase 7 (endurecimiento). Las Fases 5 y 6 están cerradas: dependencias al día, `pip-audit` en 0 y bloqueante, y `ruff` en CI.
+- **CI:** `main` protegida con PR obligatorio y 3 checks estrictos (`pytest`, `integración`, `imagen Docker`); el job de tests corre `ruff` y `pip-audit` como pasos bloqueantes.
 
 ## Tecnologías
 
@@ -24,7 +24,7 @@ Todavía no incluye la app móvil.
 - Redis 7 (persistencia AOF, con contraseña) para sesiones y lockout
 - Argon2id (`pwdlib`) · email-validator
 - Docker y Docker Compose
-- Pytest 9.2 · httpx2 2.17
+- Pytest 9.2 · httpx2 2.17 · Ruff 0.17
 
 ## Estructura
 
@@ -33,7 +33,7 @@ sentinel-api-backend/
 ├── .github/
 │   ├── dependabot.yml         # actualizaciones semanales
 │   └── workflows/
-│       └── tests.yml          # CI: tests, imagen Docker e integración
+│       └── tests.yml          # CI: lint, tests, imagen Docker e integración
 ├── api/
 │   ├── app/
 │   │   ├── models/
