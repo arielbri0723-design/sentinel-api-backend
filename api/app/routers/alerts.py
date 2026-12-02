@@ -43,14 +43,19 @@ def _verificar_publicacion(
     payload: AlertCreate,
     usuario: User = Depends(get_current_user),
     session: Session = Depends(get_session),
-) -> None:
-    """Deduplica primero y cobra cupo después.
+) -> limits.ResultadoCupo:
+    """Bloquea, deduplica y cobra cupo, en ese orden.
 
-    El orden importa por dos razones: un doble toque en el botón no debe
-    gastar una de las diez alertas por hora, y la consulta de duplicado
-    necesita el contexto RLS que fija `get_current_user` en esta misma
-    transacción.
+    El advisory lock serializa las publicaciones del mismo usuario hasta el
+    commit: dos peticiones idénticas simultáneas no pueden pasar ambas el
+    chequeo de duplicado. El cupo se cobra después para que un doble toque
+    no gaste una de las diez alertas por hora.
+
+    La consulta de duplicado necesita el contexto RLS que fija
+    `get_current_user` en esta misma transacción.
     """
+    alerts_service.bloquear_publicaciones(session, usuario.id)
+
     if alerts_service.existe_similar(
         session,
         usuario.id,
@@ -63,13 +68,14 @@ def _verificar_publicacion(
             detail="Ya existe una alerta similar reciente",
         )
 
-    permitido, espera = limits.consumir_publicacion(usuario.id)
-    if not permitido:
+    cupo = limits.consumir_publicacion(usuario.id)
+    if not cupo.permitido:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Demasiadas alertas",
-            headers={"Retry-After": str(espera)},
+            headers={"Retry-After": str(cupo.espera_s)},
         )
+    return cupo
 
 
 @router.post(
@@ -81,11 +87,16 @@ def crear_alerta(
     payload: AlertCreate,
     usuario: User = Depends(get_current_user),
     session: Session = Depends(get_session),
-    _publicacion: None = Depends(_verificar_publicacion),
+    cupo: limits.ResultadoCupo = Depends(_verificar_publicacion),
 ) -> AlertResponse:
-    return _a_respuesta(
-        alerts_service.crear_alerta(session, usuario.id, payload)
-    )
+    try:
+        ubicada = alerts_service.crear_alerta(session, usuario.id, payload)
+    except Exception:
+        # El cupo se cobra antes del `INSERT`; si este falla, se devuelve.
+        # El advisory lock lo libera el cierre de la sesión al propagar.
+        limits.devolver_publicacion(usuario.id, cupo.miembro)
+        raise
+    return _a_respuesta(ubicada)
 
 
 @router.get("/nearby", response_model=list[AlertNearbyResponse])
