@@ -96,6 +96,36 @@ def _con_contexto(usuario_id: uuid.UUID):
     return session
 
 
+def _detalle(cliente: TestClient, cabecera: dict[str, str], alerta_id):
+    return cliente.get(f"/alerts/{alerta_id}", headers=cabecera)
+
+
+def _propias(cliente: TestClient, cabecera: dict[str, str], **params):
+    return cliente.get("/alerts/mine", params=params, headers=cabecera)
+
+
+def _actualizar(
+    cliente: TestClient,
+    cabecera: dict[str, str],
+    alerta_id,
+    **cambios,
+):
+    return cliente.patch(
+        f"/alerts/{alerta_id}", json=cambios, headers=cabecera
+    )
+
+
+def _vencer(usuario_id: uuid.UUID, alerta_id: uuid.UUID) -> None:
+    with _con_contexto(usuario_id) as session:
+        resultado = session.execute(
+            update(Alert)
+            .where(Alert.id == alerta_id)
+            .values(expires_at=datetime.now(UTC) - timedelta(minutes=1))
+        )
+        assert resultado.rowcount == 1
+        session.commit()
+
+
 def test_crear_alerta_devuelve_las_coordenadas(cliente, usuario_a):
     _, cabecera = usuario_a
 
@@ -255,3 +285,249 @@ def test_rechaza_datos_invalidos(cliente, usuario_a, cambios):
     respuesta = _crear_alerta(cliente, cabecera, **cambios)
 
     assert respuesta.status_code == 422
+
+
+def test_detalle_muestra_una_alerta_activa(cliente, usuario_a):
+    _, cabecera = usuario_a
+    creada = _crear_alerta(cliente, cabecera).json()
+
+    respuesta = _detalle(cliente, cabecera, creada["id"])
+
+    assert respuesta.status_code == 200, respuesta.text
+    cuerpo = respuesta.json()
+    assert cuerpo["id"] == creada["id"]
+    assert cuerpo["status"] == "active"
+
+
+def test_detalle_de_alerta_vencida_solo_para_el_dueno(cliente, usuario_a):
+    usuario_id, cabecera_a = usuario_a
+    _, cabecera_b = _crear_usuario(cliente)
+    creada = _crear_alerta(cliente, cabecera_a).json()
+    _vencer(usuario_id, uuid.UUID(creada["id"]))
+
+    propia = _detalle(cliente, cabecera_a, creada["id"])
+    ajena = _detalle(cliente, cabecera_b, creada["id"])
+
+    assert propia.status_code == 200
+    assert propia.json()["status"] == "expired"
+    assert ajena.status_code == 404
+
+
+def test_detalle_de_alerta_cerrada_solo_para_el_dueno(cliente, usuario_a):
+    _, cabecera_a = usuario_a
+    _, cabecera_b = _crear_usuario(cliente)
+    creada = _crear_alerta(cliente, cabecera_a).json()
+    cerrada = _actualizar(cliente, cabecera_a, creada["id"], is_active=False)
+    assert cerrada.status_code == 200
+
+    propia = _detalle(cliente, cabecera_a, creada["id"])
+    ajena = _detalle(cliente, cabecera_b, creada["id"])
+
+    assert propia.status_code == 200
+    assert propia.json()["status"] == "closed"
+    assert ajena.status_code == 404
+
+
+def test_detalle_inexistente_da_404(cliente, usuario_a):
+    _, cabecera = usuario_a
+
+    assert _detalle(cliente, cabecera, uuid.uuid4()).status_code == 404
+
+
+def test_mine_devuelve_solo_las_alertas_propias(cliente, usuario_a):
+    _, cabecera_a = usuario_a
+    _, cabecera_b = _crear_usuario(cliente)
+    primera = _crear_alerta(cliente, cabecera_a, kind="accidente").json()
+    segunda = _crear_alerta(cliente, cabecera_a, kind="obra").json()
+    assert _crear_alerta(cliente, cabecera_b, kind="cierre").status_code == 201
+
+    respuesta = _propias(cliente, cabecera_a)
+
+    assert respuesta.status_code == 200, respuesta.text
+    cuerpos = respuesta.json()
+    assert {alerta["id"] for alerta in cuerpos} == {
+        primera["id"],
+        segunda["id"],
+    }
+    assert all(alerta["status"] == "active" for alerta in cuerpos)
+
+
+def test_mine_incluye_vencidas_y_cerradas_y_filtra_por_estado(
+    cliente, usuario_a
+):
+    usuario_id, cabecera = usuario_a
+    activa = _crear_alerta(cliente, cabecera, kind="accidente").json()
+    vencida = _crear_alerta(cliente, cabecera, kind="obra").json()
+    cerrada = _crear_alerta(cliente, cabecera, kind="cierre").json()
+    _vencer(usuario_id, uuid.UUID(vencida["id"]))
+    assert _actualizar(
+        cliente, cabecera, cerrada["id"], is_active=False
+    ).status_code == 200
+
+    todas = _propias(cliente, cabecera)
+
+    assert todas.status_code == 200, todas.text
+    estados = {
+        alerta["id"]: alerta["status"] for alerta in todas.json()
+    }
+    assert estados == {
+        activa["id"]: "active",
+        vencida["id"]: "expired",
+        cerrada["id"]: "closed",
+    }
+
+    filtradas = {
+        estado: [
+            alerta["id"]
+            for alerta in _propias(cliente, cabecera, status=estado).json()
+        ]
+        for estado in ("active", "expired", "closed")
+    }
+    assert filtradas == {
+        "active": [activa["id"]],
+        "expired": [vencida["id"]],
+        "closed": [cerrada["id"]],
+    }
+
+
+def test_mine_pagina_con_limit_y_offset(cliente, usuario_a):
+    _, cabecera = usuario_a
+    creadas = [
+        _crear_alerta(cliente, cabecera, kind=kind).json()
+        for kind in ("accidente", "obra", "cierre")
+    ]
+
+    primera_pagina = _propias(cliente, cabecera, limit=2).json()
+    segunda_pagina = _propias(cliente, cabecera, limit=2, offset=2).json()
+
+    assert len(primera_pagina) == 2
+    assert len(segunda_pagina) == 1
+    assert {
+        alerta["id"] for alerta in primera_pagina + segunda_pagina
+    } == {alerta["id"] for alerta in creadas}
+
+
+def test_patch_extiende_la_vigencia(cliente, usuario_a):
+    _, cabecera = usuario_a
+    creada = _crear_alerta(cliente, cabecera).json()
+    nueva = datetime.now(UTC) + timedelta(hours=2)
+
+    respuesta = _actualizar(
+        cliente, cabecera, creada["id"], expires_at=nueva.isoformat()
+    )
+
+    assert respuesta.status_code == 200, respuesta.text
+    cuerpo = respuesta.json()
+    assert cuerpo["status"] == "active"
+    guardada = datetime.fromisoformat(cuerpo["expires_at"])
+    assert abs((guardada - nueva).total_seconds()) < 1
+
+
+def test_patch_cierra_y_saca_de_nearby(cliente, usuario_a):
+    _, cabecera = usuario_a
+    creada = _crear_alerta(cliente, cabecera).json()
+
+    respuesta = _actualizar(
+        cliente, cabecera, creada["id"], is_active=False
+    )
+
+    assert respuesta.status_code == 200, respuesta.text
+    assert respuesta.json()["status"] == "closed"
+    assert _cercanas(cliente, cabecera).json() == []
+    assert _detalle(cliente, cabecera, creada["id"]).status_code == 200
+
+
+def test_patch_rechaza_reabrir_combinar_o_no_enviar_cambios(
+    cliente, usuario_a
+):
+    _, cabecera = usuario_a
+    creada = _crear_alerta(cliente, cabecera).json()
+    futuro = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+
+    reabrir = _actualizar(cliente, cabecera, creada["id"], is_active=True)
+    ambos = _actualizar(
+        cliente,
+        cabecera,
+        creada["id"],
+        is_active=False,
+        expires_at=futuro,
+    )
+    vacio = _actualizar(cliente, cabecera, creada["id"])
+
+    assert reabrir.status_code == 422
+    assert ambos.status_code == 422
+    assert vacio.status_code == 422
+
+
+def test_patch_rechaza_vigencia_invalida(cliente, usuario_a):
+    _, cabecera = usuario_a
+    creada = _crear_alerta(cliente, cabecera).json()
+
+    pasado = (datetime.now(UTC) - timedelta(minutes=1)).isoformat()
+    lejano = (datetime.now(UTC) + timedelta(days=8)).isoformat()
+    sin_zona = datetime.now().isoformat()
+
+    assert _actualizar(
+        cliente, cabecera, creada["id"], expires_at=pasado
+    ).status_code == 422
+    assert _actualizar(
+        cliente, cabecera, creada["id"], expires_at=lejano
+    ).status_code == 422
+    assert _actualizar(
+        cliente, cabecera, creada["id"], expires_at=sin_zona
+    ).status_code == 422
+
+
+def test_patch_solo_el_dueno_puede_cambiar(cliente, usuario_a):
+    _, cabecera_a = usuario_a
+    _, cabecera_b = _crear_usuario(cliente)
+    creada = _crear_alerta(cliente, cabecera_a).json()
+
+    intento = _actualizar(
+        cliente, cabecera_b, creada["id"], is_active=False
+    )
+
+    assert intento.status_code == 404
+    assert (
+        _detalle(cliente, cabecera_a, creada["id"]).json()["status"]
+        == "active"
+    )
+
+
+def test_patch_no_toca_alertas_vencidas_ni_cerradas(cliente, usuario_a):
+    usuario_id, cabecera = usuario_a
+    vencida = _crear_alerta(cliente, cabecera, kind="accidente").json()
+    cerrada = _crear_alerta(cliente, cabecera, kind="obra").json()
+    _vencer(usuario_id, uuid.UUID(vencida["id"]))
+    assert _actualizar(
+        cliente, cabecera, cerrada["id"], is_active=False
+    ).status_code == 200
+
+    futuro = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+
+    assert _actualizar(
+        cliente, cabecera, vencida["id"], expires_at=futuro
+    ).status_code == 409
+    assert _actualizar(
+        cliente, cabecera, cerrada["id"], expires_at=futuro
+    ).status_code == 409
+
+
+def test_patch_inexistente_da_404(cliente, usuario_a):
+    _, cabecera = usuario_a
+
+    respuesta = _actualizar(
+        cliente, cabecera, uuid.uuid4(), is_active=False
+    )
+
+    assert respuesta.status_code == 404
+
+
+def test_detalle_mine_y_patch_sin_token_dan_401(cliente):
+    alerta_id = uuid.uuid4()
+
+    assert cliente.get(f"/alerts/{alerta_id}").status_code == 401
+    assert cliente.get("/alerts/mine").status_code == 401
+    assert cliente.patch(
+        f"/alerts/{alerta_id}", json={"is_active": False}
+    ).status_code == 401

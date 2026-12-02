@@ -2,7 +2,9 @@
 
 RLS controla autenticación y ownership. El estado de la alerta (activa y
 vigente) se filtra en la consulta: si estuviera en la política `SELECT`,
-Postgres rechazaría el `UPDATE` que la vence o la desactiva.
+Postgres rechazaría el `UPDATE` que la vence o la desactiva. Las lecturas del
+dueño (`/alerts/mine` y el detalle propio) son la excepción deliberada: ven
+también las alertas vencidas y cerradas.
 """
 
 import uuid
@@ -11,14 +13,18 @@ from datetime import UTC, datetime, timedelta
 
 from geoalchemy2 import Geography, Geometry
 from geoalchemy2.elements import WKTElement
-from sqlalchemy import cast, delete, func, select
+from sqlalchemy import and_, cast, delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..models.alert import Alert
-from ..schemas.alert import AlertCreate
+from ..schemas.alert import AlertCreate, EstadoAlerta
 
 DEDUP_RADIO_M = 100
 DEDUP_VENTANA_MIN = 30
+
+
+class AlertaNoActivaError(Exception):
+    """La alerta existe, es del usuario, pero ya venció o está cerrada."""
 
 
 @dataclass(frozen=True)
@@ -45,6 +51,30 @@ def _punto(latitude: float, longitude: float) -> object:
         func.ST_SetSRID(func.ST_MakePoint(longitude, latitude), 4326),
         _tipo_geografia(),
     )
+
+
+def estado_de(alerta: Alert) -> EstadoAlerta:
+    """Estado derivado; una alerta cerrada manda sobre una vencida."""
+    if not alerta.is_active:
+        return "closed"
+    if alerta.expires_at <= datetime.now(UTC):
+        return "expired"
+    return "active"
+
+
+def _consulta_ubicada():
+    """Filas de alerta con latitud y longitud ya decodificadas."""
+    geometria = cast(Alert.location, _tipo_geometria())
+    return select(
+        Alert,
+        func.ST_Y(geometria).label("latitude"),
+        func.ST_X(geometria).label("longitude"),
+    )
+
+
+def _a_ubicada(fila) -> AlertaUbicada:
+    alerta, latitude, longitude = fila
+    return AlertaUbicada(alerta, latitude, longitude)
 
 
 def bloquear_publicaciones(session: Session, usuario_id: uuid.UUID) -> None:
@@ -97,15 +127,10 @@ def buscar_cercanas(
 ) -> list[AlertaUbicada]:
     punto = _punto(latitude, longitude)
     distancia = func.ST_Distance(Alert.location, punto)
-    geometria = cast(Alert.location, _tipo_geometria())
 
     filas = session.execute(
-        select(
-            Alert,
-            func.ST_Y(geometria).label("latitude"),
-            func.ST_X(geometria).label("longitude"),
-            distancia.label("distance_m"),
-        )
+        _consulta_ubicada()
+        .add_columns(distancia.label("distance_m"))
         .where(
             Alert.is_active.is_(True),
             Alert.expires_at > func.now(),
@@ -119,6 +144,99 @@ def buscar_cercanas(
         AlertaUbicada(alerta, lat, lon, distance)
         for alerta, lat, lon, distance in filas
     ]
+
+
+def obtener_visible(
+    session: Session,
+    alerta_id: uuid.UUID,
+    usuario_id: uuid.UUID,
+) -> AlertaUbicada | None:
+    """Detalle: el dueño ve cualquier estado; el resto, solo activa y vigente."""
+    fila = session.execute(
+        _consulta_ubicada().where(
+            Alert.id == alerta_id,
+            or_(
+                Alert.user_id == usuario_id,
+                and_(
+                    Alert.is_active.is_(True),
+                    Alert.expires_at > func.now(),
+                ),
+            ),
+        )
+    ).first()
+    return None if fila is None else _a_ubicada(fila)
+
+
+def listar_propias(
+    session: Session,
+    usuario_id: uuid.UUID,
+    estado: EstadoAlerta | None,
+    limit: int,
+    offset: int,
+) -> list[AlertaUbicada]:
+    """Historial del dueño: incluye vencidas y cerradas, con filtro opcional."""
+    consulta = _consulta_ubicada().where(Alert.user_id == usuario_id)
+
+    if estado == "closed":
+        consulta = consulta.where(Alert.is_active.is_(False))
+    elif estado == "expired":
+        consulta = consulta.where(
+            Alert.is_active.is_(True),
+            Alert.expires_at <= func.now(),
+        )
+    elif estado == "active":
+        consulta = consulta.where(
+            Alert.is_active.is_(True),
+            Alert.expires_at > func.now(),
+        )
+
+    filas = session.execute(
+        consulta.order_by(
+            Alert.created_at.desc(),
+            Alert.id.desc(),
+        )
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    return [_a_ubicada(fila) for fila in filas]
+
+
+def actualizar_alerta(
+    session: Session,
+    alerta_id: uuid.UUID,
+    usuario_id: uuid.UUID,
+    *,
+    expires_at: datetime | None = None,
+    cerrar: bool = False,
+) -> AlertaUbicada | None:
+    """Extiende o cierra una alerta activa del usuario.
+
+    La fila se bloquea hasta el commit para que dos cambios simultáneos no se
+    pisen: el segundo espera y ve el estado que dejó el primero. Devuelve None
+    si la alerta no existe o es ajena; lanza `AlertaNoActivaError` si ya venció
+    o está cerrada.
+    """
+    fila = session.execute(
+        _consulta_ubicada()
+        .where(Alert.id == alerta_id, Alert.user_id == usuario_id)
+        .with_for_update()
+    ).first()
+    if fila is None:
+        return None
+
+    alerta = fila[0]
+    if not alerta.is_active or alerta.expires_at <= datetime.now(UTC):
+        raise AlertaNoActivaError
+
+    if cerrar:
+        alerta.is_active = False
+    elif expires_at is not None:
+        alerta.expires_at = expires_at
+    else:
+        raise ValueError("Falta expires_at para extender la alerta")
+
+    session.commit()
+    return _a_ubicada(fila)
 
 
 def eliminar_alerta(session: Session, alerta_id: uuid.UUID) -> bool:

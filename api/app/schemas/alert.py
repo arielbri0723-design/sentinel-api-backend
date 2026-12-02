@@ -2,11 +2,12 @@
 
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 TipoAlerta = Literal["accidente", "obra", "cierre", "clima", "otro"]
+EstadoAlerta = Literal["active", "expired", "closed"]
 
 RADIO_POR_DEFECTO_M = 500
 RADIO_MINIMO_M = 50
@@ -17,6 +18,19 @@ VIGENCIA_MAXIMA = timedelta(days=7)
 
 def _expira_por_defecto() -> datetime:
     return datetime.now(UTC) + VIGENCIA_POR_DEFECTO
+
+
+def validar_vigencia(valor: datetime) -> datetime:
+    """Regla única para crear y extender: futuro y como máximo siete días."""
+    if valor.tzinfo is None or valor.utcoffset() is None:
+        raise ValueError("expires_at debe incluir zona horaria")
+
+    ahora = datetime.now(UTC)
+    if valor <= ahora:
+        raise ValueError("expires_at debe estar en el futuro")
+    if valor > ahora + VIGENCIA_MAXIMA:
+        raise ValueError("expires_at no puede superar los 7 días")
+    return valor
 
 
 class AlertCreate(BaseModel):
@@ -39,15 +53,28 @@ class AlertCreate(BaseModel):
     @field_validator("expires_at")
     @classmethod
     def _validar_vigencia(cls, valor: datetime) -> datetime:
-        if valor.tzinfo is None or valor.utcoffset() is None:
-            raise ValueError("expires_at debe incluir zona horaria")
+        return validar_vigencia(valor)
 
-        ahora = datetime.now(UTC)
-        if valor <= ahora:
-            raise ValueError("expires_at debe estar en el futuro")
-        if valor > ahora + VIGENCIA_MAXIMA:
-            raise ValueError("expires_at no puede superar los 7 días")
-        return valor
+
+class AlertUpdate(BaseModel):
+    """Cambios del dueño sobre una alerta activa.
+
+    `expires_at` extiende la vigencia y `is_active=false` la cierra. No se
+    admite reabrir ni combinar ambos cambios en la misma petición.
+    """
+
+    expires_at: datetime | None = None
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def _validar_cambio(self) -> Self:
+        if (self.expires_at is None) == (self.is_active is None):
+            raise ValueError("Debe enviar expires_at o is_active, pero no ambos")
+        if self.is_active is True:
+            raise ValueError("Solo se puede cerrar la alerta (is_active=false)")
+        if self.expires_at is not None:
+            validar_vigencia(self.expires_at)
+        return self
 
 
 class AlertResponse(BaseModel):
@@ -61,6 +88,7 @@ class AlertResponse(BaseModel):
     radius_m: int
     created_at: datetime
     expires_at: datetime
+    status: EstadoAlerta
 
 
 class AlertNearbyResponse(AlertResponse):
