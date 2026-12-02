@@ -47,6 +47,20 @@ def _punto(latitude: float, longitude: float) -> object:
     )
 
 
+def bloquear_publicaciones(session: Session, usuario_id: uuid.UUID) -> None:
+    """Serializa las publicaciones del usuario hasta el fin de la transacción.
+
+    Sin esto, dos peticiones simultáneas pueden consultar el duplicado antes
+    de que ninguna haya hecho commit y publicar la misma alerta dos veces.
+    El lock es por usuario (no global) y se libera al commit o al rollback.
+    """
+    session.execute(
+        select(
+            func.pg_advisory_xact_lock(func.hashtext(f"alerts:{usuario_id}"))
+        )
+    )
+
+
 def crear_alerta(
     session: Session,
     usuario_id: uuid.UUID,

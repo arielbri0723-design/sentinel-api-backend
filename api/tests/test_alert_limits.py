@@ -1,7 +1,9 @@
 """Tests de integración de la cuota y la deduplicación de alertas."""
 
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from time import sleep
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,6 +14,7 @@ from app.cache import get_redis
 from app.database import SessionLocal
 from app.main import app
 from app.models.alert import Alert
+from app.services import alerts as alerts_service
 
 pytestmark = pytest.mark.integration
 
@@ -92,15 +95,14 @@ def test_el_cupo_por_hora_tambien_corta(cliente, usuario_a):
     for kind in ("accidente", "obra", "cierre"):
         assert _crear_alerta(cliente, cabecera, kind=kind).status_code == 201
 
-    # Se libera la ventana corta y se llena la larga a mano: así se prueba la
-    # rama del límite por hora sin publicar diez alertas.
-    cliente_redis = get_redis()
-    cliente_redis.delete(limits.clave_corta(usuario_id))
-    cliente_redis.set(
-        limits.clave_larga(usuario_id),
-        limits.LIMITE_LARGO,
-        ex=limits.VENTANA_LARGA_S,
-    )
+    # Se llena la ventana larga con publicaciones directas (sin pasar por la
+    # corta) y se vacía la corta: así la siguiente petición solo puede ser
+    # rechazada por el límite por hora.
+    for _ in range(limits.LIMITE_LARGO - limits.LIMITE_CORTO):
+        assert limits.consumir_publicacion(
+            usuario_id, limite_corto=limits.LIMITE_LARGO
+        ).permitido
+    get_redis().delete(limits.clave_corta(usuario_id))
 
     bloqueada = _crear_alerta(cliente, cabecera, kind="clima")
 
@@ -129,6 +131,63 @@ def test_el_cupo_se_repone_al_borrar_la_ventana(cliente, usuario_a):
     get_redis().delete(limits.clave_corta(usuario_id))
 
     assert _crear_alerta(cliente, cabecera, kind="clima").status_code == 201
+
+
+def test_la_ventana_deslizante_no_permite_dos_rafagas(entorno_auth):
+    usuario_id = uuid.uuid4()
+    opciones = {
+        "ventana_corta_s": 3,
+        "ventana_larga_s": 60,
+        "limite_corto": 2,
+        "limite_largo": 10,
+    }
+
+    assert limits.consumir_publicacion(usuario_id, **opciones).permitido
+    sleep(1.5)
+    assert limits.consumir_publicacion(usuario_id, **opciones).permitido
+    assert limits.consumir_publicacion(usuario_id, **opciones).permitido is False
+
+    # A la primera publicación ya se le venció la ventana; la segunda sigue
+    # contando. Con una ventana fija el contador se habría reiniciado entero.
+    sleep(1.8)
+    assert limits.consumir_publicacion(usuario_id, **opciones).permitido
+    assert limits.consumir_publicacion(usuario_id, **opciones).permitido is False
+
+
+def test_si_falla_el_insert_se_devuelve_el_cupo(
+    cliente, usuario_a, monkeypatch
+):
+    usuario_id, cabecera = usuario_a
+
+    def _falla(*_args, **_kwargs):
+        raise RuntimeError("fallo simulado")
+
+    monkeypatch.setattr(alerts_service, "crear_alerta", _falla)
+    with TestClient(app, raise_server_exceptions=False) as fallando:
+        respuesta = fallando.post(
+            "/alerts", json=_datos_alerta(), headers=cabecera
+        )
+
+    assert respuesta.status_code == 500
+    cliente_redis = get_redis()
+    assert cliente_redis.zcard(limits.clave_corta(usuario_id)) == 0
+    assert cliente_redis.zcard(limits.clave_larga(usuario_id)) == 0
+
+
+def test_dos_publicaciones_simultaneas_no_duplican(cliente, usuario_a):
+    _, cabecera = usuario_a
+    datos = _datos_alerta()
+
+    def publicar(_: int) -> int:
+        with TestClient(app) as hilo:
+            return hilo.post(
+                "/alerts", json=datos, headers=cabecera
+            ).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        estados = list(pool.map(publicar, range(2)))
+
+    assert sorted(estados) == [201, 409]
 
 
 def test_duplicado_cercano_devuelve_409(cliente, usuario_a):
