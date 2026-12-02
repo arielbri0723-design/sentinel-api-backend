@@ -9,7 +9,7 @@ está en desarrollo; ya incluye autenticación y alertas geolocalizadas, pero no
 - PostgreSQL 16 + PostGIS 3.4 (`postgis/postgis:16-3.4`), GeoAlchemy2 0.21, RLS
 - Redis 7 con contraseña y persistencia AOF: sesiones, lockout y rate limit
 - SQLAlchemy 2.0, Alembic, psycopg 3.3, Argon2id (`pwdlib`)
-- Docker Compose, pytest, httpx2
+- Docker Compose, pytest, httpx2, Ruff 0.17
 
 ## Estado
 
@@ -21,7 +21,7 @@ está en desarrollo; ya incluye autenticación y alertas geolocalizadas, pero no
   - Adelanto de Fase 6: cuota de publicación por cuenta (3/min, 10/h) y
     deduplicación de duplicados cercanos (100 m / 30 min).
 - Fase 6 (documentación) completada: README, AGENTS.md, informe y PDF al día.
-- Pendiente: Fase 5 (instalar `ruff` y sumarlo al CI) y Fase 7 (endurecimiento). Las dependencias están al día y `pip-audit` es bloqueante.
+- Pendiente: Fase 7 (endurecimiento). Las Fases 5 y 6 están cerradas: dependencias al día, `pip-audit` en 0 y bloqueante, y `ruff` en CI.
 - Detalle completo y prompt de traspaso: `docs/INFORME_HITO1.md`.
 
 ## Comandos
@@ -32,6 +32,9 @@ docker compose up --build
 
 # tests unitarios (no necesitan infraestructura)
 docker compose run --rm --no-deps api python -m pytest -q
+
+# lint (configuración en api/pyproject.toml)
+docker compose run --rm --no-deps api ruff check .
 
 # tests de integración (requieren Postgres y Redis arriba)
 docker compose up -d
@@ -48,6 +51,7 @@ docker compose logs -f api
   (`feat:`, `fix:`, `docs:`, `ci:`, `test:`, `chore:`).
 - Mantener las dependencias pinneadas en `api/requirements.txt`.
 - `pip-audit -r requirements.txt` es bloqueante en CI: un aviso conocido rompe el job `pytest`. Actualizar la dependencia antes de mergear.
+- `ruff check .` es bloqueante en CI y usa `api/pyproject.toml` (py312, línea 100, `E4/E7/E9/E501/F/I/B/UP/SIM/RUF`; `B008` ignorado por `Depends`).
 - Los tests de integración llevan el marker `integration` y no corren por defecto.
 - `tests/test_arranque.py` levanta uvicorn real y valida `/health` y `/ready` en el job de integración.
 - `/docs`, `/redoc` y `/openapi.json` están desactivados a propósito.
