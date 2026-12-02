@@ -1,11 +1,11 @@
 # Informe del Hito 1 — Sentinel API Backend
 
-**Actualizado:** 30 de noviembre de 2026  
+**Actualizado:** 2 de diciembre de 2026  
 **Repositorio:** https://github.com/arielbri0723-design/sentinel-api-backend  
 **Rama de trabajo:** `main` (sincronizada con `origin/main`)  
-**Último commit funcional en `origin/main`:** `c4d3b5f chore(deps): actualizar FastAPI 0.165 y Starlette 1.10 con pip-audit bloqueante (#18)` (el HEAD puede incluir commits de documentación posteriores)  
-**Estado general:** Hito 0 cerrado; Hito 1 con Fases 1, 2 y 3 cerradas. Fase 6 (documentación) completada y Fase 5 técnica cerrada: dependencias al día, `pip-audit` en 0 y bloqueante. Solo queda `ruff`.  
-**Cobertura:** Hito 0 completo desde el esqueleto inicial (sección 2.1) y Fases 1, 2 y 3 del Hito 1. Los pendientes conocidos están en la sección 7.
+**Último commit funcional en `origin/main`:** `04ce2bc chore(lint): agregar ruff y paso de lint en CI (#23)` (el HEAD puede incluir commits de documentación posteriores)  
+**Estado general:** Hito 0 cerrado; Hito 1 con Fases 1, 2, 3, 5 y 6 cerradas. Solo queda la Fase 7 (endurecimiento).  
+**Cobertura:** Hito 0 completo desde el esqueleto inicial (sección 2.1) y Fases 1, 2, 3 y 5 del Hito 1. Los pendientes conocidos están en la sección 7.
 
 Este documento resume desde el comienzo hasta hoy: qué se hizo, por qué, qué decisiones quedaron fijadas, qué comandos se ejecutaron, qué incidentes ocurrieron y qué sigue. Está pensado para que pueda entregarse a otro agente sin pérdida de contexto.
 
@@ -20,7 +20,7 @@ Este documento resume desde el comienzo hasta hoy: qué se hizo, por qué, qué 
 | Fase 2 — Autenticación y sesiones | Completada | `6c46f3c` | #9 | Verde |
 | Fase 3 — Alertas con PostGIS y RLS | Completada | `ed9b214` + `fcf4b16` | Mergeado (squash) | Verde |
 | Adelanto Fase 6 — cuota y deduplicación | Completada | `f07a8de` | #11 | Verde |
-| Fase 5 — ruff / pip-audit / Dependabot | Parcial (falta `ruff`) | `3a3cbbe`, `5ddc4c3`, `1062ee8`, `180d167`, `238db36`, `c0fef94`, `c3c9174`, `6d6888f`, `5d6a2ac`, `c4d3b5f` | #1 a #7, #15 a #18 | Verde |
+| Fase 5 — ruff / pip-audit / Dependabot | Completada | `3a3cbbe`, `5ddc4c3`, `1062ee8`, `180d167`, `238db36`, `c0fef94`, `c3c9174`, `6d6888f`, `5d6a2ac`, `c4d3b5f`, `04ce2bc` | #1 a #7, #15 a #23 | Verde |
 | Fase 6 — Documentación final | Completada (README, AGENTS y PDF) | — | — | — |
 | Fase 7 — Endurecimiento / producción | Pendiente | — | — | — |
 
@@ -31,7 +31,8 @@ Resultados de tests al cierre:
 - `alembic check`: sin operaciones pendientes.
 - `/health` y `/ready`: 200, con `database`, `postgis` y `redis` en `true`.
 - `docker compose config -q`: OK.
-- `pip-audit` (30/11): **0 avisos** en las dependencias fijadas y paso **bloqueante** en CI (#18). Antes eran 14 avisos (7 únicos) en `starlette 0.41.3`; la corrección exigió subir FastAPI y Starlette.
+- `pip-audit` (2/12): **0 avisos** en las dependencias fijadas y paso **bloqueante** en CI (#18). Antes eran 14 avisos (7 únicos) en `starlette 0.41.3`; la corrección exigió subir FastAPI y Starlette.
+- `ruff` (2/12): **0 hallazgos** con la configuración de `api/pyproject.toml`; `ruff check .` corre en el job `pytest` (#23).
 
 > El PR de la Fase 3 se integró con squash, por eso los commits locales `e4db557` y `e3e5c20` aparecen en `origin/main` como `ed9b214` y `fcf4b16`. El contenido es idéntico.
 
@@ -316,9 +317,9 @@ sin token: 401
 
 Casos cubiertos por la suite: orden por distancia, búsqueda a 100 m vs 20 km, alertas vencidas y desactivadas invisibles, usuario B no puede borrar la de A, inserción con `user_id` forjado rechazada, sesión sin contexto RLS devuelve cero filas, y `upgrade`/`downgrade` completos en `sentinel_test`.
 
-### 2.6 Fase 5 — Dependencias, auditoría y CI (30 de noviembre)
+### 2.6 Fase 5 — Dependencias, auditoría y CI (30 de noviembre – 2 de diciembre)
 
-La parte de dependencias de la Fase 5 se cerró por partes, cada una con su PR y CI verde:
+La Fase 5 se cerró por partes, cada una con su PR y CI verde:
 
 | PR | Cambio | Por qué |
 |---|---|---|
@@ -328,6 +329,7 @@ La parte de dependencias de la Fase 5 se cerró por partes, cada una con su PR y
 | #3 | `uvicorn` 0.34.0 → 0.54.0 | Dependencia mayor pendiente, ya con el smoke test como red |
 | #17 | Informe, README, AGENTS y PDF | Documentar redis/uvicorn y el fix de seguridad |
 | #18 | `fastapi` 0.115.6 → 0.165.0, `starlette` 1.10.0, `httpx2`, `pip-audit` bloqueante | Eliminar los 14 avisos (7 únicos) de `starlette 0.41.3` |
+| #23 | `ruff` 0.17.6, `api/pyproject.toml` y `ruff check .` en CI | Cerrar el lint pendiente de la fase |
 
 **Revisión de breaking changes.** Se leyeron los changelogs antes de cada bump:
 
@@ -338,9 +340,12 @@ La parte de dependencias de la Fase 5 se cerró por partes, cada una con su PR y
 
 Starlette 1.x deprecó `httpx` en `TestClient`; se pasó a `httpx2` y se retiró `httpx` para no dejar dos clientes HTTP. El smoke test usa `httpx2` directamente.
 
+**Lint.** El último pendiente fue `ruff` (#23). `api/pyproject.toml` fija Python 3.12, línea de 100 caracteres y las reglas `E4`, `E7`, `E9`, `E501`, `F`, `I`, `B`, `UP`, `SIM` y `RUF`; `B008` se ignora porque FastAPI resuelve `Depends(...)` en los valores por defecto. Los 17 hallazgos iniciales se corrigieron sin cambiar comportamiento: `datetime.UTC`, orden de imports, `with` combinados en tests de migraciones, `ClassVar` en el rate limit, una variable sin usar y `raise ... from None` en los errores de auth. El paso `ruff check .` corre en el job `pytest` antes de la auditoría, así que queda cubierto por el check requerido sin tocar la protección de `main`.
+
 **Verificación:**
 
 ```text
+ruff check .                  → All checks passed
 pip-audit -r requirements.txt → No known vulnerabilities found   (antes 14 avisos)
 unitarios                     → 37 passed, sin warnings
 integración                   → 44 passed (Postgres + Redis reales)
@@ -357,13 +362,13 @@ Con la línea base limpia, el paso de auditoría dejó de ser informativo: `cont
 
 | Ítem | Valor |
 |---|---|
-| `origin/main` (último commit funcional) | `c4d3b5f` |
+| `origin/main` (último commit funcional) | `04ce2bc` |
 | `main` local | Sincronizada con `origin/main` |
 | Ramas locales | Solo `main` |
 | Ramas remotas | Solo `main` |
-| Ramas mergeadas eliminadas | `hito-1`, `hito-1-auth`, `hito-1-fase-3`, `chore/rename-sentinel`, `hito-1-cuota-dedupe`, `docs/cierre-hito1`, `fix/rate-limit-ruta-real`, `test/arranque-uvicorn`, `docs/fase5-deps`, `chore/fastapi-starlette-1` |
-| PRs propios | Fases 1, 2 y 3, cuota/deduplicación, documentación, endurecimiento del rate limit, smoke test de arranque y upgrade de FastAPI/starlette, mergeados con CI verde |
-| PRs de Dependabot | 7 mergeados (#1 a #7); ninguno abierto |
+| Ramas mergeadas eliminadas | `hito-1`, `hito-1-auth`, `hito-1-fase-3`, `chore/rename-sentinel`, `hito-1-cuota-dedupe`, `docs/cierre-hito1`, `fix/rate-limit-ruta-real`, `test/arranque-uvicorn`, `docs/fase5-deps`, `chore/fastapi-starlette-1`, `chore/ruff` |
+| PRs propios | Fases 1, 2 y 3, cuota/deduplicación, documentación, endurecimiento del rate limit, smoke test de arranque, upgrade de FastAPI/starlette y lint con `ruff`, mergeados con CI verde |
+| PRs de Dependabot | 7 mergeados (#1 a #7); #20 a #22 abiertos y en evaluación (uvicorn 0.55, SQLAlchemy 2.1 y Python 3.15) |
 | Protección de `main` | PR obligatorio + 3 checks estrictos; force push y borrado bloqueados |
 | Seguridad | vulnerability alerts, Dependabot security updates, secret scanning y push protection activos |
 | Servicios Docker | `api`, `postgres`, `redis`; apagados al cierre, volúmenes conservados |
@@ -461,7 +466,7 @@ Nunca `docker compose down -v`.
 
 ## 7. Riesgos y pendientes
 
-### 7.1 Completado el 30 de noviembre
+### 7.1 Completado el 30 de noviembre y el 2 de diciembre
 
 - PR #11 (cuota y deduplicación) mergeado con squash (`f07a8de`) y CI verde.
 - `main` protegida: PR obligatorio, `pytest`, `integración` e `imagen Docker` estrictos, sin force push ni borrado.
@@ -469,13 +474,13 @@ Nunca `docker compose down -v`.
 - 7 PRs de Dependabot mergeados: #1 a #7 (redis 8.2.0 y uvicorn 0.54.0 incluidos).
 - Rate limit con la ruta real del scope (#15) y smoke test de arranque real de uvicorn (#16).
 - FastAPI 0.165.0 + Starlette 1.10.0 + `httpx2` (#18); `pip-audit` pasó de 14 avisos a 0 y ahora es bloqueante.
+- `ruff` 0.17.6 con configuración propia y `ruff check .` en CI (#23); 17 hallazgos corregidos.
 - README, `AGENTS.md` e informe actualizados; PDF regenerado.
 
 ### 7.2 Pendientes
 
 | Pendiente | Fase |
 |---|---|
-| Instalar `ruff` y sumarlo al CI | 5 |
 | La cuota usa ventana fija: el cupo del minuto puede consumirse en dos ráfagas consecutivas | 6 |
 | El chequeo de duplicado y el `INSERT` no son atómicos; dos peticiones idénticas simultáneas pueden pasar ambas | 6 |
 | Si el `INSERT` falla después de consumir cupo, la unidad queda consumida | 6 |
@@ -583,11 +588,11 @@ REPOSITORIO Y ESTADO
 - Repo: https://github.com/arielbri0723-design/sentinel-api-backend
 - Local: C:\Users\ariel\Downloads\red-alerta-hito0\red-alerta
 - Rama actual: main (sincronizada con origin/main)
-- Último commit funcional en origin/main: c4d3b5f chore(deps): actualizar FastAPI 0.165 y Starlette 1.10 con pip-audit bloqueante (#18); el HEAD incluye el cierre de documentación
+- Último commit funcional en origin/main: 04ce2bc chore(lint): agregar ruff y paso de lint en CI (#23); el HEAD incluye el cierre de documentación
 - Hito 0: terminado (38f3755 a b938a83). Historia completa del esqueleto y los 20 cambios iniciales en docs/INFORME_HITO1.md sección 2.1; no hace falta reconstruirla.
 - Fases 1, 2 y 3: terminadas, mergeadas y con CI verde. Detalle en las secciones 2.2, 2.4 y 2.5 del informe.
 - Fase 6 (documentación): completada; README, AGENTS.md, informe y PDF actualizados.
-- Fase 5: dependencias cerradas (#1 a #7 y #18). pip-audit en 0 avisos y bloqueante. Pendiente: ruff.
+- Fase 5: cerrada. Dependencias al día (#1 a #7 y #18), pip-audit en 0 y bloqueante, y ruff en CI (#23).
 - Protección de main: PR obligatorio + checks pytest (Python 3.12), integración (Postgres + Redis) e imagen Docker, estrictos; force push y borrado bloqueados.
 - Migración actual: 0003_alertas_visibilidad (head).
 - Tests: 37 unitarios + 44 de integración verdes (incluye arranque real de uvicorn). alembic check limpio. /ready con database/postgis/redis en true.
@@ -601,11 +606,11 @@ REGLAS INQUEBRANTABLES
 4. Una sola capa de datos: SQLAlchemy 2.0 síncrono + Alembic. Nada de psycopg crudo para la misma entidad.
 5. api solo tiene DATABASE_URL con sentinel_app, sin credenciales DDL. Las migraciones corren en migrate/migrate-test con MIGRATION_DATABASE_URL.
 6. Cada fase termina con tests verdes, CI verde y un commit temático. No mezclar fases. No push sin permiso.
-7. No tocar Flutter. No agregar ruff hasta Fase 5.
+7. No tocar Flutter. ruff ya está integrado; no agregar otras herramientas sin una fase aprobada.
 8. README/AGENTS.md se actualizan al cerrar documentación, no en cada cambio de código.
 
 DECISIONES YA FIJADAS
-- SQLAlchemy 2.0.58, Alembic 1.20.1, psycopg[binary] 3.3.9, redis 8.2.0, uvicorn[standard] 0.54.0, fastapi 0.165.0, starlette 1.10.0, httpx2 2.17.0, pytest 9.2.0, pydantic-settings 2.16.3, pwdlib[argon2] 0.4.2, email-validator 2.4.0.
+- SQLAlchemy 2.0.58, Alembic 1.20.1, psycopg[binary] 3.3.9, redis 8.2.0, uvicorn[standard] 0.54.0, fastapi 0.165.0, starlette 1.10.0, httpx2 2.17.0, pytest 9.2.0, ruff 0.17.6, pydantic-settings 2.16.3, pwdlib[argon2] 0.4.2, email-validator 2.4.0.
 - Rol sentinel_app: DML, sin DDL. Rol sentinel_migrator: dueño de tablas, CREATE/USAGE en public, sin CREATEDB/CREATEROLE.
 - Base real redalerta; base descartable sentinel_test para upgrade/downgrade.
 - migrations/env.py ignora spatial_ref_sys, layer y topology en autogenerate.
@@ -624,6 +629,7 @@ COMANDOS QUE FUNCIONAN (PowerShell, usar cmd /c '... 2>&1')
 - cmd /c 'docker compose --profile migrate run --rm migrate alembic check 2>&1'
 - cmd /c 'docker compose --profile migrate run --rm migrate-test alembic downgrade base 2>&1'
 - docker compose config -q
+- cd api; ..\.venv\Scripts\ruff.exe check .
 NO usar: docker compose run --rm api alembic upgrade head (api no tiene URL DDL a propósito).
 
 ERRORES YA RESUELTOS (no repetir)
@@ -636,7 +642,6 @@ ERRORES YA RESUELTOS (no repetir)
 
 TAREA SIGUIENTE
 No iniciar una fase nueva sin que el usuario lo indique. Pendientes conocidos (sección 7 del informe):
-- Fase 5: instalar ruff y sumarlo al CI (pip-audit ya está en 0 y es bloqueante).
 - Fase 6: quedan mejoras menores (atomicidad del dedupe, ventana deslizante, test acoplado a DEDUP_RADIO_M).
 - Fase 7: endurecimiento para producción (separar la URL DDL del servicio migrate, rate limit por IP distribuido).
 La Fase 4 no está detallada en este informe: si el usuario la menciona, pedir el alcance antes de codificar.
