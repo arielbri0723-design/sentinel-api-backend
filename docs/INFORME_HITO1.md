@@ -3,7 +3,7 @@
 **Actualizado:** 2 de diciembre de 2026  
 **Repositorio:** https://github.com/arielbri0723-design/sentinel-api-backend  
 **Rama de trabajo:** `main` (sincronizada con `origin/main`)  
-**Último commit funcional en `origin/main`:** `04ce2bc chore(lint): agregar ruff y paso de lint en CI (#23)` (el HEAD puede incluir commits de documentación posteriores)  
+**Último commit funcional en `origin/main`:** `b003c0b chore(deps): bump sqlalchemy from 2.0.58 to 2.1.9 in /api (#22)` (el HEAD puede incluir commits de documentación posteriores)  
 **Estado general:** Hito 0 cerrado; Hito 1 con Fases 1, 2, 3, 5 y 6 cerradas. Solo queda la Fase 7 (endurecimiento).  
 **Cobertura:** Hito 0 completo desde el esqueleto inicial (sección 2.1) y Fases 1, 2, 3 y 5 del Hito 1. Los pendientes conocidos están en la sección 7.
 
@@ -20,7 +20,7 @@ Este documento resume desde el comienzo hasta hoy: qué se hizo, por qué, qué 
 | Fase 2 — Autenticación y sesiones | Completada | `6c46f3c` | #9 | Verde |
 | Fase 3 — Alertas con PostGIS y RLS | Completada | `ed9b214` + `fcf4b16` | Mergeado (squash) | Verde |
 | Adelanto Fase 6 — cuota y deduplicación | Completada | `f07a8de` | #11 | Verde |
-| Fase 5 — ruff / pip-audit / Dependabot | Completada | `3a3cbbe`, `5ddc4c3`, `1062ee8`, `180d167`, `238db36`, `c0fef94`, `c3c9174`, `6d6888f`, `5d6a2ac`, `c4d3b5f`, `04ce2bc` | #1 a #7, #15 a #23 | Verde |
+| Fase 5 — ruff / pip-audit / Dependabot | Completada | `3a3cbbe`, `5ddc4c3`, `1062ee8`, `180d167`, `238db36`, `c0fef94`, `c3c9174`, `6d6888f`, `5d6a2ac`, `c4d3b5f`, `04ce2bc`, `e4e0711`, `b003c0b` | #1 a #7, #15 a #24 | Verde |
 | Fase 6 — Documentación final | Completada (README, AGENTS y PDF) | — | — | — |
 | Fase 7 — Endurecimiento / producción | Pendiente | — | — | — |
 
@@ -152,7 +152,7 @@ Archivos creados:
 
 | Archivo | Contrato |
 |---|---|
-| `api/app/database.py` | Engine SQLAlchemy 2.0 síncrono, `SessionLocal`, `get_session()`, `probe_connection()`. Normaliza `postgresql://` a `postgresql+psycopg://`. |
+| `api/app/database.py` | Engine SQLAlchemy 2.x síncrono, `SessionLocal`, `get_session()`, `probe_connection()`. Normaliza `postgresql://` a `postgresql+psycopg://`. |
 | `api/app/models/base.py` | `Base(DeclarativeBase)`. |
 | `api/app/models/user.py` | Modelo `User`: UUID, email normalizado, `password_hash`, `created_at`, `is_active`. |
 | `api/app/models/__init__.py` | Exporta `Base` y `User` para Alembic. |
@@ -330,15 +330,21 @@ La Fase 5 se cerró por partes, cada una con su PR y CI verde:
 | #17 | Informe, README, AGENTS y PDF | Documentar redis/uvicorn y el fix de seguridad |
 | #18 | `fastapi` 0.115.6 → 0.165.0, `starlette` 1.10.0, `httpx2`, `pip-audit` bloqueante | Eliminar los 14 avisos (7 únicos) de `starlette 0.41.3` |
 | #23 | `ruff` 0.17.6, `api/pyproject.toml` y `ruff check .` en CI | Cerrar el lint pendiente de la fase |
+| #21 | `uvicorn` 0.54.0 → 0.55.0 | Actualización semanal de Dependabot; el smoke test de arranque cubre el cambio |
+| #22 | `sqlalchemy` 2.0.58 → 2.1.9 | Actualización semanal de Dependabot; integración con PostGIS y RLS como red |
 
 **Revisión de breaking changes.** Se leyeron los changelogs antes de cada bump:
 
 - **redis-py 6/7/8:** `ssl_check_hostname=True` por defecto y cambios de cluster que no aplican (usamos `redis://` sin TLS ni cluster). RESP3 mantiene las formas legacy; `get/set/delete`, `incr/expire` y `eval` con Lua no cambian.
 - **uvicorn 0.35–0.54:** caída de Python 3.9 (usamos 3.12), cambios de códigos de salida y de WebSockets (no usamos), HTTP/2 experimental opt-in.
+- **uvicorn 0.55:** deja de soportar Python 3.10 y agrega 3.15; mejora keep-alive y casos de WebSocket/HTTP2 que no usamos. Sin impacto.
+- **SQLAlchemy 2.1:** el mínimo pasa a Python 3.11 (usamos 3.12); `autoflush=False` se sigue respetando, no usamos dataclasses ORM, asyncio ni `filter_by`, y el driver por defecto ya es psycopg 3. La integración con PostGIS y RLS pasó completa.
 - **Starlette 1.0:** elimina APIs deprecadas que no usamos (`on_startup`, `on_event`, decoradores de `Starlette`, firmas viejas de plantillas). `BaseHTTPMiddleware`, `Request`, `JSONResponse` y `TestClient` siguen disponibles.
 - **FastAPI 0.115 → 0.165:** `strict_content_type` para JSON (0.132), `HTTPBearer` devuelve 401 en vez de 403 (0.122, no aplica porque usamos `auto_error=False`), `router.routes` pasa a árbol interno (0.137, no iteramos rutas), `root_path` deprecado y `**extra` eliminado (no se usan).
 
 Starlette 1.x deprecó `httpx` en `TestClient`; se pasó a `httpx2` y se retiró `httpx` para no dejar dos clientes HTTP. El smoke test usa `httpx2` directamente.
+
+**Dependabot.** Se mergearon #21 (uvicorn 0.55.0) y #22 (SQLAlchemy 2.1.9) tras revisar sus changelogs y con los tres checks en verde. El PR #20 (Python 3.12 → 3.15) se cerró: es un salto mayor de runtime y queda para la Fase 7, donde se evaluará con la matriz completa de dependencias.
 
 **Lint.** El último pendiente fue `ruff` (#23). `api/pyproject.toml` fija Python 3.12, línea de 100 caracteres y las reglas `E4`, `E7`, `E9`, `E501`, `F`, `I`, `B`, `UP`, `SIM` y `RUF`; `B008` se ignora porque FastAPI resuelve `Depends(...)` en los valores por defecto. Los 17 hallazgos iniciales se corrigieron sin cambiar comportamiento: `datetime.UTC`, orden de imports, `with` combinados en tests de migraciones, `ClassVar` en el rate limit, una variable sin usar y `raise ... from None` en los errores de auth. El paso `ruff check .` corre en el job `pytest` antes de la auditoría, así que queda cubierto por el check requerido sin tocar la protección de `main`.
 
@@ -362,13 +368,13 @@ Con la línea base limpia, el paso de auditoría dejó de ser informativo: `cont
 
 | Ítem | Valor |
 |---|---|
-| `origin/main` (último commit funcional) | `04ce2bc` |
+| `origin/main` (último commit funcional) | `b003c0b` |
 | `main` local | Sincronizada con `origin/main` |
 | Ramas locales | Solo `main` |
 | Ramas remotas | Solo `main` |
 | Ramas mergeadas eliminadas | `hito-1`, `hito-1-auth`, `hito-1-fase-3`, `chore/rename-sentinel`, `hito-1-cuota-dedupe`, `docs/cierre-hito1`, `fix/rate-limit-ruta-real`, `test/arranque-uvicorn`, `docs/fase5-deps`, `chore/fastapi-starlette-1`, `chore/ruff` |
 | PRs propios | Fases 1, 2 y 3, cuota/deduplicación, documentación, endurecimiento del rate limit, smoke test de arranque, upgrade de FastAPI/starlette y lint con `ruff`, mergeados con CI verde |
-| PRs de Dependabot | 7 mergeados (#1 a #7); #20 a #22 abiertos y en evaluación (uvicorn 0.55, SQLAlchemy 2.1 y Python 3.15) |
+| PRs de Dependabot | 7 mergeados (#1 a #7); #21 (uvicorn 0.55.0) y #22 (SQLAlchemy 2.1.9) mergeados; #20 (Python 3.15) cerrado y diferido a Fase 7 |
 | Protección de `main` | PR obligatorio + 3 checks estrictos; force push y borrado bloqueados |
 | Seguridad | vulnerability alerts, Dependabot security updates, secret scanning y push protection activos |
 | Servicios Docker | `api`, `postgres`, `redis`; apagados al cierre, volúmenes conservados |
@@ -382,7 +388,7 @@ No se hizo `push --force`, no se borraron volúmenes, no se ejecutó `docker com
 
 ## 4. Decisiones que no se deben revertir
 
-1. **Una sola capa de datos:** SQLAlchemy 2.0 síncrono + Alembic. No mezclar con psycopg crudo para la misma entidad.
+1. **Una sola capa de datos:** SQLAlchemy 2.1 síncrono + Alembic. No mezclar con psycopg crudo para la misma entidad.
 2. **API sin credenciales DDL:** el servicio `api` solo tiene `DATABASE_URL` con `sentinel_app`.
 3. **Migraciones separadas:** las credenciales DDL viven en los servicios `migrate` / `migrate-test` bajo el perfil `migrate`.
 4. **Base descartable:** `upgrade` / `downgrade` completos se prueban solo en `sentinel_test`.
@@ -472,6 +478,7 @@ Nunca `docker compose down -v`.
 - `main` protegida: PR obligatorio, `pytest`, `integración` e `imagen Docker` estrictos, sin force push ni borrado.
 - Vulnerability alerts, Dependabot security updates, secret scanning y push protection activos.
 - 7 PRs de Dependabot mergeados: #1 a #7 (redis 8.2.0 y uvicorn 0.54.0 incluidos).
+- Dependabot #21 (uvicorn 0.55.0) y #22 (SQLAlchemy 2.1.9) mergeados con CI verde; #20 (Python 3.15) cerrado y diferido a Fase 7.
 - Rate limit con la ruta real del scope (#15) y smoke test de arranque real de uvicorn (#16).
 - FastAPI 0.165.0 + Starlette 1.10.0 + `httpx2` (#18); `pip-audit` pasó de 14 avisos a 0 y ahora es bloqueante.
 - `ruff` 0.17.6 con configuración propia y `ruff check .` en CI (#23); 17 hallazgos corregidos.
@@ -488,6 +495,7 @@ Nunca `docker compose down -v`.
 | La política `DELETE` exige alerta activa y vigente; si el dueño debe poder limpiar vencidas, ajustarla | 7 |
 | Servicio `migrate` de desarrollo lleva `DATABASE_URL` y `TEST_MIGRATION_DATABASE_URL` para correr la suite; en producción debe llevar solo la URL DDL | 7 |
 | Rate limit por IP en memoria y por proceso | 7 |
+| Evaluar el salto a Python 3.15 (PR #20 cerrado) junto con la matriz de dependencias | 7 |
 | Fase 4 sin alcance definido | Decisión del usuario |
 
 ---
@@ -588,11 +596,11 @@ REPOSITORIO Y ESTADO
 - Repo: https://github.com/arielbri0723-design/sentinel-api-backend
 - Local: C:\Users\ariel\Downloads\red-alerta-hito0\red-alerta
 - Rama actual: main (sincronizada con origin/main)
-- Último commit funcional en origin/main: 04ce2bc chore(lint): agregar ruff y paso de lint en CI (#23); el HEAD incluye el cierre de documentación
+- Último commit funcional en origin/main: b003c0b chore(deps): bump sqlalchemy from 2.0.58 to 2.1.9 in /api (#22); el HEAD incluye el cierre de documentación
 - Hito 0: terminado (38f3755 a b938a83). Historia completa del esqueleto y los 20 cambios iniciales en docs/INFORME_HITO1.md sección 2.1; no hace falta reconstruirla.
 - Fases 1, 2 y 3: terminadas, mergeadas y con CI verde. Detalle en las secciones 2.2, 2.4 y 2.5 del informe.
 - Fase 6 (documentación): completada; README, AGENTS.md, informe y PDF actualizados.
-- Fase 5: cerrada. Dependencias al día (#1 a #7 y #18), pip-audit en 0 y bloqueante, y ruff en CI (#23).
+- Fase 5: cerrada. Dependencias al día (#1 a #7, #18, #21 y #22), pip-audit en 0 y bloqueante, y ruff en CI (#23). #20 (Python 3.15) cerrado y diferido a Fase 7.
 - Protección de main: PR obligatorio + checks pytest (Python 3.12), integración (Postgres + Redis) e imagen Docker, estrictos; force push y borrado bloqueados.
 - Migración actual: 0003_alertas_visibilidad (head).
 - Tests: 37 unitarios + 44 de integración verdes (incluye arranque real de uvicorn). alembic check limpio. /ready con database/postgis/redis en true.
@@ -603,14 +611,14 @@ REGLAS INQUEBRANTABLES
 1. No TODO, placeholders, mocks sin tipar ni valores mágicos.
 2. No commitear secretos ni imprimir claves, tokens ni URLs con contraseña. .env está en .gitignore.
 3. No ejecutar docker compose down -v, DROP DATABASE ni push --force sin confirmación.
-4. Una sola capa de datos: SQLAlchemy 2.0 síncrono + Alembic. Nada de psycopg crudo para la misma entidad.
+4. Una sola capa de datos: SQLAlchemy 2.1 síncrono + Alembic. Nada de psycopg crudo para la misma entidad.
 5. api solo tiene DATABASE_URL con sentinel_app, sin credenciales DDL. Las migraciones corren en migrate/migrate-test con MIGRATION_DATABASE_URL.
 6. Cada fase termina con tests verdes, CI verde y un commit temático. No mezclar fases. No push sin permiso.
 7. No tocar Flutter. ruff ya está integrado; no agregar otras herramientas sin una fase aprobada.
 8. README/AGENTS.md se actualizan al cerrar documentación, no en cada cambio de código.
 
 DECISIONES YA FIJADAS
-- SQLAlchemy 2.0.58, Alembic 1.20.1, psycopg[binary] 3.3.9, redis 8.2.0, uvicorn[standard] 0.54.0, fastapi 0.165.0, starlette 1.10.0, httpx2 2.17.0, pytest 9.2.0, ruff 0.17.6, pydantic-settings 2.16.3, pwdlib[argon2] 0.4.2, email-validator 2.4.0.
+- SQLAlchemy 2.1.9, Alembic 1.20.1, psycopg[binary] 3.3.9, redis 8.2.0, uvicorn[standard] 0.55.0, fastapi 0.165.0, starlette 1.10.0, httpx2 2.17.0, pytest 9.2.0, ruff 0.17.6, pydantic-settings 2.16.3, pwdlib[argon2] 0.4.2, email-validator 2.4.0.
 - Rol sentinel_app: DML, sin DDL. Rol sentinel_migrator: dueño de tablas, CREATE/USAGE en public, sin CREATEDB/CREATEROLE.
 - Base real redalerta; base descartable sentinel_test para upgrade/downgrade.
 - migrations/env.py ignora spatial_ref_sys, layer y topology en autogenerate.
