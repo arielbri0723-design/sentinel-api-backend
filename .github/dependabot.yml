@@ -14,3 +14,7 @@ updates:
     directory: /api
     schedule:
       interval: weekly
+    ignore:
+      # Python 3.13+ se revisa en la Fase 7; los parches de 3.12-slim siguen llegando.
+      - dependency-name: "python"
+        versions: [">= 3.13"]
