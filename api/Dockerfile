@@ -19,6 +19,12 @@ COPY --chown=appuser:appuser tests ./tests
 COPY --chown=appuser:appuser alembic.ini .
 COPY --chown=appuser:appuser migrations ./migrations
 COPY --chown=appuser:appuser pytest.ini .
+COPY --chown=appuser:appuser pyproject.toml .
+
+# Docker en Windows copia los archivos con el bit de ejecución; ruff lo marca
+# como EXE002 aunque el código no tenga shebang. Se normaliza para que
+# `ruff check .` dé lo mismo en Windows y en Linux.
+RUN find app tests migrations -type f -exec chmod a-x {} +
 
 # No correr como administrador dentro del contenedor
 USER appuser
