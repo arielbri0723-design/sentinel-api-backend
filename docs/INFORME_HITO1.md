@@ -23,7 +23,7 @@ Este documento resume desde el comienzo hasta hoy: qué se hizo, por qué, qué 
 | Fase 5 — ruff / pip-audit / Dependabot | Completada | `3a3cbbe`, `5ddc4c3`, `1062ee8`, `180d167`, `238db36`, `c0fef94`, `c3c9174`, `6d6888f`, `5d6a2ac`, `c4d3b5f`, `04ce2bc`, `e4e0711`, `b003c0b` | #1 a #7, #15 a #24 | Verde |
 | Fase 6 — Documentación final | Completada (README, AGENTS y PDF) | — | — | — |
 | Fase 7 — Endurecimiento acotado | Completada | `345eb61`, `7dcca0e`, `815ebea` | #27, #28, #29 | Verde |
-| Fase 4 — Ciclo de vida y confianza | Completada | `4f37dd9`, `d97074c` y el squash de #33 | #31, #32, #33 | Verde |
+| Fase 4 — Ciclo de vida y confianza | Completada | `4f37dd9`, `d97074c`, `e97fbab` | #31, #32, #33 | Verde |
 
 Resultados de tests al cierre:
 
@@ -369,7 +369,7 @@ Con la línea base limpia, el paso de auditoría dejó de ser informativo: `cont
 
 | Ítem | Valor |
 |---|---|
-| `origin/main` (último commit funcional) | `d97074c` (más el squash de este PR) |
+| `origin/main` (último commit funcional) | `e97fbab` (squash de #33) |
 | `main` local | Sincronizada con `origin/main` |
 | Ramas locales | Solo `main` |
 | Ramas remotas | Solo `main` |
@@ -492,7 +492,7 @@ Nunca `docker compose down -v`.
 - Migración `0004_alertas_borrado`: el dueño puede borrar sus alertas vencidas o desactivadas; `migrate` quedó solo con la URL DDL.
 - Rate limit por IP compartido en Redis, dedupe atómico con advisory lock, cuota deslizante con devolución y test de distancia desacoplado de `DEDUP_RADIO_M`.
 - Suite al cierre de la Fase 7: 38 unitarios y 49 de integración; README, `AGENTS.md`, informe y PDF actualizados.
-- Fase 4 cerrada en tres PRs con CI verde: #31 (`4f37dd9`), #32 (`d97074c`) y #33 (squash de este PR). Detalle, historial propio, `PATCH` de ciclo de vida, confirmaciones y reportes privados; migraciones `0005` y `0006`.
+- Fase 4 cerrada en tres PRs con CI verde: #31 (`4f37dd9`), #32 (`d97074c`) y #33 (`e97fbab`). Detalle, historial propio, `PATCH` de ciclo de vida, confirmaciones y reportes privados; migraciones `0005` y `0006`.
 - Suite al cierre de la Fase 4: 54 unitarios y 95 de integración; README, `AGENTS.md`, informe y PDF actualizados.
 
 ### 7.2 Pendientes
@@ -654,7 +654,7 @@ REPOSITORIO Y ESTADO
 - Repo: https://github.com/arielbri0723-design/sentinel-api-backend
 - Local: C:\Users\ariel\Downloads\red-alerta-hito0\red-alerta
 - Rama actual: main (sincronizada con origin/main)
-- Último commit funcional en origin/main: d97074c feat(alerts): confirmaciones idempotentes y contadores (#32)
+- Último commit funcional en origin/main: e97fbab feat(alerts): reportes privados y cierre de la fase 4 (#33)
 - Hito 0: terminado (38f3755 a b938a83). Historia completa del esqueleto y los 20 cambios iniciales en docs/INFORME_HITO1.md sección 2.1; no hace falta reconstruirla.
 - Fases 1, 2 y 3: terminadas, mergeadas y con CI verde. Detalle en las secciones 2.2, 2.4 y 2.5 del informe.
 - Fase 6 (documentación): completada; README, AGENTS.md, informe y PDF actualizados.
@@ -744,7 +744,7 @@ Si se pierde `.env`, hay que recrearlo desde `.env.example` con contraseñas nue
 |---|---|---|
 | #31 | `GET /alerts/{id}`, `GET /alerts/mine` con paginación, `PATCH /alerts/{id}` y `status` en respuestas | `4f37dd9` |
 | #32 | Confirmaciones: migración `0005`, `POST`/`DELETE /alerts/{id}/confirmations` y contadores | `d97074c` |
-| #33 | Reportes privados: migración `0006`, `POST /alerts/{id}/reports` y desglose en `/mine` | squash de este PR |
+| #33 | Reportes privados: migración `0006`, `POST /alerts/{id}/reports` y desglose en `/mine` | `e97fbab` |
 
 Los tres PRs pasaron los checks `pytest (Python 3.12)`, `integración (Postgres + Redis)` e `imagen Docker` y se mergearon con squash.
 
