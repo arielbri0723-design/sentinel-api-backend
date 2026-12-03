@@ -14,7 +14,9 @@ from ..schemas.alert import (
     RADIO_MINIMO_M,
     AlertCreate,
     AlertDetailResponse,
+    AlertMineResponse,
     AlertNearbyResponse,
+    AlertReportCreate,
     AlertResponse,
     AlertUpdate,
     EstadoAlerta,
@@ -49,6 +51,14 @@ def _a_detalle(ubicada: alerts_service.AlertaUbicada) -> AlertDetailResponse:
     return AlertDetailResponse(
         **_campos(ubicada),
         is_confirmed_by_me=ubicada.is_confirmed_by_me,
+    )
+
+
+def _a_propia(ubicada: alerts_service.AlertaUbicada) -> AlertMineResponse:
+    return AlertMineResponse(
+        **_campos(ubicada),
+        reports_count=ubicada.reports_count,
+        reports_by_reason=ubicada.reports_by_reason,
     )
 
 
@@ -133,19 +143,19 @@ def alertas_cercanas(
     ]
 
 
-@router.get("/mine", response_model=list[AlertResponse])
+@router.get("/mine", response_model=list[AlertMineResponse])
 def mis_alertas(
     estado: EstadoAlerta | None = Query(None, alias="status"),
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
     usuario: User = Depends(get_current_user),
     session: Session = Depends(get_session),
-) -> list[AlertResponse]:
+) -> list[AlertMineResponse]:
     """Historial propio: incluye alertas vencidas y cerradas."""
     propias = alerts_service.listar_propias(
         session, usuario.id, estado, limit, offset
     )
-    return [_a_respuesta(ubicada) for ubicada in propias]
+    return [_a_propia(ubicada) for ubicada in propias]
 
 
 @router.get("/{alerta_id}", response_model=AlertDetailResponse)
@@ -232,6 +242,39 @@ def retirar_confirmacion(
 ) -> Response:
     """Retira la confirmación propia; repetir la petición no falla."""
     alerts_service.retirar_confirmacion(session, alerta_id, usuario.id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/{alerta_id}/reports",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def reportar_alerta(
+    alerta_id: uuid.UUID,
+    payload: AlertReportCreate,
+    usuario: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> Response:
+    """Reporta una alerta ajena; el reporte es privado para el dueño."""
+    try:
+        visible = alerts_service.reportar_alerta(
+            session,
+            alerta_id,
+            usuario.id,
+            payload.reason,
+            payload.comment,
+        )
+    except alerts_service.AlertaNoReportableError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No se puede reportar esta alerta",
+        ) from None
+
+    if not visible:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Alerta no encontrada",
+        )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

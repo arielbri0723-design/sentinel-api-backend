@@ -8,10 +8,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 TipoAlerta = Literal["accidente", "obra", "cierre", "clima", "otro"]
 EstadoAlerta = Literal["active", "expired", "closed"]
+MotivoReporte = Literal["falsa", "duplicada", "peligrosa", "spam", "otro"]
 
 RADIO_POR_DEFECTO_M = 500
 RADIO_MINIMO_M = 50
 RADIO_MAXIMO_M = 5000
+COMENTARIO_MAXIMO = 500
 VIGENCIA_POR_DEFECTO = timedelta(hours=24)
 VIGENCIA_MAXIMA = timedelta(days=7)
 
@@ -99,3 +101,22 @@ class AlertNearbyResponse(AlertResponse):
 
 class AlertDetailResponse(AlertResponse):
     is_confirmed_by_me: bool = False
+
+
+class AlertMineResponse(AlertResponse):
+    """Vista del dueño: agrega el resumen privado de reportes."""
+
+    reports_count: int = 0
+    reports_by_reason: dict[MotivoReporte, int] = Field(default_factory=dict)
+
+
+class AlertReportCreate(BaseModel):
+    reason: MotivoReporte
+    comment: str | None = Field(default=None, max_length=COMENTARIO_MAXIMO)
+
+    @field_validator("comment", mode="before")
+    @classmethod
+    def _limpiar_comentario(cls, valor: object) -> object:
+        if isinstance(valor, str):
+            return valor.strip() or None
+        return valor

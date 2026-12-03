@@ -5,7 +5,13 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pydantic import ValidationError
 
-from app.schemas.alert import VIGENCIA_POR_DEFECTO, AlertCreate, AlertUpdate
+from app.schemas.alert import (
+    COMENTARIO_MAXIMO,
+    VIGENCIA_POR_DEFECTO,
+    AlertCreate,
+    AlertReportCreate,
+    AlertUpdate,
+)
 
 
 def _datos(**cambios) -> dict:
@@ -114,3 +120,42 @@ def test_update_permite_extender():
 def test_update_rechaza_combinaciones_invalidas(datos):
     with pytest.raises(ValidationError):
         AlertUpdate(**datos)
+
+
+def test_reporte_sin_comentario():
+    reporte = AlertReportCreate(reason="spam")
+
+    assert reporte.comment is None
+
+
+def test_reporte_quita_espacios_del_comentario():
+    reporte = AlertReportCreate(reason="otro", comment="  auto mal estacionado  ")
+
+    assert reporte.comment == "auto mal estacionado"
+
+
+@pytest.mark.parametrize("comentario", ["", "   ", "\n\t "])
+def test_reporte_convierte_comentario_vacio_en_null(comentario: str):
+    reporte = AlertReportCreate(reason="otro", comment=comentario)
+
+    assert reporte.comment is None
+
+
+def test_reporte_acepta_comentario_en_el_limite():
+    comentario = "x" * COMENTARIO_MAXIMO
+
+    reporte = AlertReportCreate(reason="otro", comment=comentario)
+
+    assert reporte.comment == comentario
+
+
+def test_reporte_rechaza_comentario_demasiado_largo():
+    with pytest.raises(ValidationError):
+        AlertReportCreate(
+            reason="otro", comment="x" * (COMENTARIO_MAXIMO + 1)
+        )
+
+
+def test_reporte_rechaza_motivo_invalido():
+    with pytest.raises(ValidationError):
+        AlertReportCreate(reason="mentira")

@@ -154,6 +154,60 @@ def test_la_tabla_de_confirmaciones_tiene_rls(test_engine: Engine) -> None:
     assert politica_select.lstrip("(").startswith("user_id =")
 
 
+def test_la_tabla_de_reportes_tiene_rls(test_engine: Engine) -> None:
+    command.upgrade(_config(), "head")
+
+    inspector = inspect(test_engine)
+    assert inspector.has_table("alert_reports")
+    columnas = {
+        columna["name"] for columna in inspector.get_columns("alert_reports")
+    }
+    assert columnas == {
+        "alert_id",
+        "user_id",
+        "reason",
+        "comment",
+        "created_at",
+    }
+    clave = inspector.get_pk_constraint("alert_reports")
+    assert set(clave["constrained_columns"]) == {"alert_id", "user_id"}
+    indices = {
+        indice["name"] for indice in inspector.get_indexes("alert_reports")
+    }
+    assert "ix_alert_reports_user_id" in indices
+    checks = {
+        check["name"]
+        for check in inspector.get_check_constraints("alert_reports")
+    }
+    assert "ck_alert_reports_reason" in checks
+
+    with test_engine.connect() as connection:
+        rls, forzada = connection.execute(
+            text(
+                "SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
+                "WHERE relname = 'alert_reports'"
+            )
+        ).one()
+        politicas = connection.execute(
+            text(
+                "SELECT count(*) FROM pg_policies "
+                "WHERE tablename = 'alert_reports'"
+            )
+        ).scalar_one()
+        politica_select = connection.execute(
+            text(
+                "SELECT qual FROM pg_policies "
+                "WHERE tablename = 'alert_reports' AND cmd = 'SELECT'"
+            )
+        ).scalar_one()
+
+    assert rls is True
+    assert forzada is True
+    assert politicas == 2
+    # El reportero siempre ve los suyos; el dueño ve los de sus alertas.
+    assert politica_select.lstrip("(").startswith("user_id =")
+
+
 def test_las_migraciones_suben_y_bajan(test_engine: Engine) -> None:
     config = _config()
 

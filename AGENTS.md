@@ -25,10 +25,10 @@ está en desarrollo; ya incluye autenticación y alertas geolocalizadas, pero no
   Redis, dedupe atómico con advisory lock por usuario, cuota deslizante con
   devolución de cupo, borrado de alertas propias vencidas y servicio `migrate`
   solo con la URL DDL. Python 3.15 sigue diferido.
-- Fase 4 (en curso): ciclo de vida y confianza de alertas. PR 1 implementado:
-  `GET /alerts/{id}`, `GET /alerts/mine` con paginación y `PATCH /alerts/{id}`
-  para extender o cerrar. PR 2 implementado: confirmaciones idempotentes y
-  contadores. Falta reportes (PR 3). Bitácora: `docs/FASE4.md`.
+- Fase 4 completada: ciclo de vida y confianza de alertas. Detalle, historial
+  propio, `PATCH` para extender o cerrar, confirmaciones idempotentes con
+  contadores y reportes privados con desglose en `/alerts/mine`. Bitácora:
+  `docs/FASE4.md`.
 - Detalle completo y prompt de traspaso: `docs/INFORME_HITO1.md`.
 
 ## Comandos
@@ -69,6 +69,8 @@ docker compose logs -f api
 - `PATCH /alerts/{id}` bloquea la fila con `SELECT ... FOR UPDATE`, solo actúa sobre alertas activas del dueño y no permite reabrir. Extender y cerrar son excluyentes.
 - `alert_confirmations` usa PK compuesta `(alert_id, user_id)`: la idempotencia la garantiza la base, no la aplicación. La política `INSERT` exige `user_id = usuario actual` y que la alerta sea ajena y esté activa; la `SELECT` incluye `user_id = usuario actual` para que cada uno vea y pueda retirar sus confirmaciones aunque la alerta ya esté cerrada (Postgres exige pasar la política `SELECT` para borrar la fila). Los contadores se calculan al leer con agregados; no se denormalizan.
 - Confirmar la propia alerta devuelve 409; una alerta vencida o cerrada ajena devuelve 404. Retirar una confirmación es idempotente y no depende de que la alerta siga visible.
+- `alert_reports` también usa PK compuesta `(alert_id, user_id)`: una fila por usuario y alerta, sin endpoint de retiro. La política `SELECT` deja ver al reportero sus reportes y al dueño los de sus alertas, en cualquier estado; la `INSERT` exige un reporte propio sobre una alerta ajena y activa. No hay política `DELETE` ni grant asociado.
+- Los reportes son privados: `/nearby` y el detalle no los exponen. `reports_count` y `reports_by_reason` solo aparecen en `/alerts/mine` y se agrupan con una sola consulta. Un reporte no oculta la alerta; no agregar moderación automática sin una fase aprobada.
 - `POST /alerts` pasa por `_verificar_publicacion` (`api/app/routers/alerts.py`): toma un `pg_advisory_xact_lock` por usuario, deduplica y recién después cobra cupo. Ese orden es deliberado; invertirlo quema cupo en un doble toque y corre la consulta de duplicado sin el GUC de RLS. El lock se libera en el commit o el rollback.
 - `existe_similar` no filtra por `is_active` a propósito: desactivar y republicar sería el bypass obvio.
 - La cuota vive en `api/app/limits.py` con constantes de módulo, igual que `sessions.py`. Usa sorted sets con ventana deslizante y devuelve el miembro exacto si el `INSERT` falla. No la muevas a `Settings` sin un commit aparte.
