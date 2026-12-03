@@ -14,9 +14,12 @@ from datetime import UTC, datetime, timedelta
 from geoalchemy2 import Geography, Geometry
 from geoalchemy2.elements import WKTElement
 from sqlalchemy import and_, cast, delete, func, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from ..models.alert import Alert
+from ..models.alert_confirmation import AlertConfirmation
 from ..schemas.alert import AlertCreate, EstadoAlerta
 
 DEDUP_RADIO_M = 100
@@ -27,6 +30,10 @@ class AlertaNoActivaError(Exception):
     """La alerta existe, es del usuario, pero ya venció o está cerrada."""
 
 
+class AlertaNoConfirmableError(Exception):
+    """La alerta es propia o dejó de estar activa durante la petición."""
+
+
 @dataclass(frozen=True)
 class AlertaUbicada:
     """Alerta con sus coordenadas ya decodificadas de PostGIS."""
@@ -35,6 +42,9 @@ class AlertaUbicada:
     latitude: float
     longitude: float
     distance_m: float | None = None
+    confirmations_count: int = 0
+    last_confirmed_at: datetime | None = None
+    is_confirmed_by_me: bool = False
 
 
 def _tipo_geografia() -> Geography:
@@ -62,19 +72,46 @@ def estado_de(alerta: Alert) -> EstadoAlerta:
     return "active"
 
 
+def _columnas_confirmaciones():
+    """Agregados por alerta; se calculan al leer, no se denormalizan."""
+    conteo = (
+        select(func.count())
+        .select_from(AlertConfirmation)
+        .where(AlertConfirmation.alert_id == Alert.id)
+        .scalar_subquery()
+        .label("confirmations_count")
+    )
+    ultima = (
+        select(func.max(AlertConfirmation.created_at))
+        .where(AlertConfirmation.alert_id == Alert.id)
+        .scalar_subquery()
+        .label("last_confirmed_at")
+    )
+    return conteo, ultima
+
+
 def _consulta_ubicada():
-    """Filas de alerta con latitud y longitud ya decodificadas."""
+    """Filas de alerta con coordenadas y contadores de confirmaciones."""
     geometria = cast(Alert.location, _tipo_geometria())
+    conteo, ultima = _columnas_confirmaciones()
     return select(
         Alert,
         func.ST_Y(geometria).label("latitude"),
         func.ST_X(geometria).label("longitude"),
+        conteo,
+        ultima,
     )
 
 
 def _a_ubicada(fila) -> AlertaUbicada:
-    alerta, latitude, longitude = fila
-    return AlertaUbicada(alerta, latitude, longitude)
+    alerta, latitude, longitude, conteo, ultima = fila
+    return AlertaUbicada(
+        alerta,
+        latitude,
+        longitude,
+        confirmations_count=conteo,
+        last_confirmed_at=ultima,
+    )
 
 
 def bloquear_publicaciones(session: Session, usuario_id: uuid.UUID) -> None:
@@ -141,9 +178,31 @@ def buscar_cercanas(
     ).all()
 
     return [
-        AlertaUbicada(alerta, lat, lon, distance)
-        for alerta, lat, lon, distance in filas
+        AlertaUbicada(
+            alerta,
+            lat,
+            lon,
+            distance,
+            conteo,
+            ultima,
+        )
+        for alerta, lat, lon, conteo, ultima, distance in filas
     ]
+
+
+def _consulta_detalle(usuario_id: uuid.UUID):
+    """Detalle con el contador y si el usuario actual confirmó la alerta."""
+    confirmada = (
+        select(func.count())
+        .select_from(AlertConfirmation)
+        .where(
+            AlertConfirmation.alert_id == Alert.id,
+            AlertConfirmation.user_id == usuario_id,
+        )
+        .scalar_subquery()
+        .label("is_confirmed_by_me")
+    )
+    return _consulta_ubicada().add_columns(confirmada)
 
 
 def obtener_visible(
@@ -153,7 +212,7 @@ def obtener_visible(
 ) -> AlertaUbicada | None:
     """Detalle: el dueño ve cualquier estado; el resto, solo activa y vigente."""
     fila = session.execute(
-        _consulta_ubicada().where(
+        _consulta_detalle(usuario_id).where(
             Alert.id == alerta_id,
             or_(
                 Alert.user_id == usuario_id,
@@ -164,7 +223,18 @@ def obtener_visible(
             ),
         )
     ).first()
-    return None if fila is None else _a_ubicada(fila)
+    if fila is None:
+        return None
+
+    alerta, latitude, longitude, conteo, ultima, confirmada = fila
+    return AlertaUbicada(
+        alerta,
+        latitude,
+        longitude,
+        confirmations_count=conteo,
+        last_confirmed_at=ultima,
+        is_confirmed_by_me=bool(confirmada),
+    )
 
 
 def listar_propias(
@@ -237,6 +307,59 @@ def actualizar_alerta(
 
     session.commit()
     return _a_ubicada(fila)
+
+
+def confirmar_alerta(
+    session: Session,
+    alerta_id: uuid.UUID,
+    usuario_id: uuid.UUID,
+) -> bool:
+    """Confirma una alerta activa de otro usuario; es idempotente.
+
+    Devuelve False si la alerta no existe o no es visible para el usuario.
+    Lanza `AlertaNoConfirmableError` si es propia o dejó de estar activa.
+    """
+    alerta = session.get(Alert, alerta_id)
+    if alerta is None:
+        return False
+    if alerta.user_id == usuario_id:
+        raise AlertaNoConfirmableError
+    if estado_de(alerta) != "active":
+        return False
+
+    try:
+        session.execute(
+            pg_insert(AlertConfirmation)
+            .values(alert_id=alerta_id, user_id=usuario_id)
+            .on_conflict_do_nothing(
+                index_elements=[
+                    AlertConfirmation.alert_id,
+                    AlertConfirmation.user_id,
+                ]
+            )
+        )
+        session.commit()
+    except DBAPIError:
+        # La alerta pudo vencer o cerrarse entre la lectura y el INSERT:
+        # la política RLS rechaza la fila nueva.
+        session.rollback()
+        raise AlertaNoConfirmableError from None
+    return True
+
+
+def retirar_confirmacion(
+    session: Session,
+    alerta_id: uuid.UUID,
+    usuario_id: uuid.UUID,
+) -> None:
+    """Borra la confirmación propia; repetir la petición no falla."""
+    session.execute(
+        delete(AlertConfirmation).where(
+            AlertConfirmation.alert_id == alerta_id,
+            AlertConfirmation.user_id == usuario_id,
+        )
+    )
+    session.commit()
 
 
 def eliminar_alerta(session: Session, alerta_id: uuid.UUID) -> bool:

@@ -196,13 +196,17 @@ Los tokens son opacos (no JWT): en Redis solo se guarda su SHA-256, con TTL de 7
 ### Alertas
 
 - `POST /alerts` → 201. Cuerpo: `kind`, `description`, `latitude`, `longitude`, `radius_m` y `expires_at` opcional (máximo 7 días). Devuelve 409 si el mismo usuario ya publicó esa categoría a menos de 100 m en los últimos 30 minutos, y 429 con `Retry-After` si agotó la cuota de 3 por minuto o 10 por hora.
-- `GET /alerts/nearby?lat=&lon=&radius_m=&limit=` → 200, alertas activas ordenadas por distancia, con `distance_m` y `status`.
-- `GET /alerts/{id}` → 200 con el detalle y `status` (`active`, `expired` o `closed`). Una alerta vencida o cerrada solo la ve su dueño; para el resto devuelve 404.
-- `GET /alerts/mine?status=&limit=&offset=` → 200, historial propio en cualquier estado. `status` es opcional (`active`, `expired`, `closed`), `limit` va de 1 a 100 (por defecto 20) y `offset` desde 0.
+- `GET /alerts/nearby?lat=&lon=&radius_m=&limit=` → 200, alertas activas ordenadas por distancia, con `distance_m`, `status`, `confirmations_count` y `last_confirmed_at`.
+- `GET /alerts/{id}` → 200 con el detalle, `status` (`active`, `expired` o `closed`), `confirmations_count`, `last_confirmed_at` e `is_confirmed_by_me`. Una alerta vencida o cerrada solo la ve su dueño; para el resto devuelve 404.
+- `GET /alerts/mine?status=&limit=&offset=` → 200, historial propio en cualquier estado, con `confirmations_count` y `last_confirmed_at`. `status` es opcional (`active`, `expired`, `closed`), `limit` va de 1 a 100 (por defecto 20) y `offset` desde 0.
 - `PATCH /alerts/{id}` → 200. El dueño extiende `expires_at` (futuro, máximo 7 días) o cierra con `is_active=false`. Solo sobre alertas activas: si ya venció o está cerrada devuelve 409; si es ajena o inexistente, 404.
+- `POST /alerts/{id}/confirmations` → 204, idempotente. Confirma que una alerta activa de otro usuario sigue vigente; la propia devuelve 409 y una vencida o cerrada ajena, 404.
+- `DELETE /alerts/{id}/confirmations` → 204, idempotente. Retira la confirmación propia, aunque la alerta ya no sea visible.
 - `DELETE /alerts/{id}` → 204 si la alerta es propia, aunque esté vencida o desactivada; 404 si es ajena o inexistente.
 
 Las alertas activas las ve cualquier usuario autenticado; el detalle de una vencida o cerrada y el historial propio quedan limitados al dueño. Crear, actualizar y borrar también quedan limitados al dueño mediante RLS de Postgres.
+
+Las confirmaciones son una por usuario y alerta: la clave primaria compuesta hace idempotente el `POST` y la RLS impide confirmar la propia alerta, una alerta inactiva o insertar filas a nombre de otro. Cada usuario siempre ve y puede retirar sus propias confirmaciones, incluso cuando la alerta ya está cerrada; el contador y `last_confirmed_at` se calculan al leer, sin denormalizar.
 
 La cuota de publicación se controla por cuenta y vive en Redis, con un script Lua que poda, evalúa y agrega las dos ventanas deslizantes en un solo viaje atómico. Un `pg_advisory_xact_lock` por usuario serializa la deduplicación y el `INSERT`: dos peticiones idénticas simultáneas devuelven una 201 y una 409. La deduplicación consulta la misma transacción donde RLS tiene el usuario fijado, y no filtra por `is_active`: si lo hiciera, desactivar una alerta y volver a publicarla sería el bypass más obvio. El 409 no devuelve el `id` de la alerta existente, para no convertirse en un oráculo de enumeración por sondeo de coordenadas.
 

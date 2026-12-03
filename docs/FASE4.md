@@ -63,6 +63,19 @@ FastAPI no interprete `mine` o `nearby` como un UUID.
 - `limit` entre 1 y 100 (por defecto 20) y `offset` desde 0.
 - Orden: más recientes primero, con `id` como desempate estable.
 
+### Reglas de confirmaciones
+
+- `POST` y `DELETE` son idempotentes y devuelven 204.
+- Solo se confirma una alerta **ajena y activa**; la propia devuelve 409 y una
+  vencida o cerrada ajena, 404.
+- Una fila por usuario y alerta: la PK compuesta resuelve la carrera entre dos
+  peticiones simultáneas sin lógica extra en la aplicación.
+- Cada usuario ve y puede retirar sus propias confirmaciones en cualquier
+  estado de la alerta. La política `SELECT` las incluye explícitamente porque
+  Postgres exige que la fila pase esa política también para poder borrarla.
+- `confirmations_count` y `last_confirmed_at` se calculan al leer en `/nearby`,
+  el detalle y `/mine`. `is_confirmed_by_me` solo aparece en el detalle.
+
 ## Modelo de datos
 
 La tabla `alerts` no cambia. El estado se deriva de `is_active` y
@@ -97,7 +110,7 @@ grants solo a `sentinel_app`.
 | PR | Alcance | Estado |
 |---|---|---|
 | 1 | Lectura (`GET /{id}`, `GET /mine`), `PATCH /{id}` y `status` en respuestas | Implementado y verificado |
-| 2 | Confirmaciones: migración `0005`, endpoints y contadores | Pendiente |
+| 2 | Confirmaciones: migración `0005`, endpoints y contadores | Implementado y verificado |
 | 3 | Reportes: migración `0006`, privacidad, documentación y PDF | Pendiente |
 
 Cada PR va en su rama, con los 3 checks de CI en verde, squash y borrado de
@@ -121,16 +134,44 @@ Archivos tocados:
 
 No hay migración en este PR: no se agregan tablas ni columnas.
 
+## PR 2 — Detalle de lo implementado
+
+Archivos tocados:
+
+- `api/migrations/versions/0005_alert_confirmaciones.py`: tabla
+  `alert_confirmations` con PK compuesta, FKs `ON DELETE CASCADE`, índice por
+  `user_id`, grants a `sentinel_app` y RLS (`SELECT`, `INSERT`, `DELETE`).
+- `api/app/models/alert_confirmation.py`: modelo `AlertConfirmation`; se
+  exporta desde `api/app/models/__init__.py` para que Alembic lo vea.
+- `api/app/services/alerts.py`: `confirmar_alerta`, `retirar_confirmacion`,
+  contadores agregados en `_consulta_ubicada` y `is_confirmed_by_me` en el
+  detalle.
+- `api/app/schemas/alert.py`: `confirmations_count` y `last_confirmed_at` en
+  `AlertResponse`; `AlertDetailResponse` agrega `is_confirmed_by_me`.
+- `api/app/routers/alerts.py`: `POST`/`DELETE /alerts/{id}/confirmations` y
+  contadores en las respuestas.
+- `api/tests/test_alert_confirmations.py`: 15 tests de integración.
+- `api/tests/test_migrations.py`: valida tabla, PK, índice, RLS y cantidad de
+  políticas.
+
+La política `INSERT` exige que el usuario confirme una alerta ajena y activa.
+La `SELECT` incluye `user_id = usuario actual` además de la alerta activa o
+propia: sin esa rama, retirar la confirmación de una alerta ya cerrada borraba
+cero filas en silencio, porque Postgres exige pasar la política `SELECT` para
+poder borrar la fila.
+
 ## Verificación ejecutada
 
 ```text
 ruff check . (host)                          All checks passed
 ruff check . (Docker, misma config que CI)   All checks passed
 pytest unitarios                             46 passed
-pytest integración (Postgres + Redis)        64 passed
+pytest integración (Postgres + Redis)        79 passed
+alembic check                                No new upgrade operations detected
+docker compose config -q                     OK
 ```
 
-Los 15 tests de integración nuevos cubren:
+Los 15 tests de integración del PR 1 cubren:
 
 - detalle de alerta activa, vencida y cerrada;
 - visibilidad del dueño frente a otro usuario (404);
@@ -139,6 +180,18 @@ Los 15 tests de integración nuevos cubren:
 - extensión de vigencia y cierre;
 - rechazo de reapertura, campos combinados, campos vacíos y vigencias inválidas;
 - 404 para alerta ajena o inexistente;
+- 401 sin token.
+
+Los 15 tests de confirmaciones cubren:
+
+- confirmación de una alerta ajena y actualización de contadores;
+- doble confirmación y dos peticiones simultáneas sin duplicar;
+- rechazo de la propia alerta (409);
+- alerta vencida o cerrada ajena (404) e inexistente (404);
+- retiro idempotente y sin afectar confirmaciones de terceros;
+- retiro aunque la alerta ya no sea visible;
+- contadores aislados por alerta y presentes en `/nearby` y `/mine`;
+- RLS: no se puede insertar una confirmación a nombre de otro;
 - 401 sin token.
 
 ## Riesgos y mitigaciones
@@ -162,5 +215,6 @@ Los 15 tests de integración nuevos cubren:
 
 ## Siguiente paso
 
-PR 2: migración `0005` con `alert_confirmations`, endpoints idempotentes y
-contadores en `/nearby`, detalle y `/mine`.
+PR 3: migración `0006` con `alert_reports`, reportes privados, desglose en
+`/alerts/mine`, cierre de la fase en README/AGENTS/informe y regeneración del
+PDF.
