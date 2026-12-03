@@ -89,7 +89,13 @@ class AlertResponse(BaseModel):
     created_at: datetime
     expires_at: datetime
     status: EstadoAlerta
+    confirmations_count: int = 0
+    last_confirmed_at: datetime | None = None
 
 
 class AlertNearbyResponse(AlertResponse):
     distance_m: float
+
+
+class AlertDetailResponse(AlertResponse):
+    is_confirmed_by_me: bool = False

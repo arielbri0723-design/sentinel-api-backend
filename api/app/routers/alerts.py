@@ -13,6 +13,7 @@ from ..schemas.alert import (
     RADIO_MAXIMO_M,
     RADIO_MINIMO_M,
     AlertCreate,
+    AlertDetailResponse,
     AlertNearbyResponse,
     AlertResponse,
     AlertUpdate,
@@ -35,11 +36,20 @@ def _campos(ubicada: alerts_service.AlertaUbicada) -> dict:
         "created_at": alerta.created_at,
         "expires_at": alerta.expires_at,
         "status": alerts_service.estado_de(alerta),
+        "confirmations_count": ubicada.confirmations_count,
+        "last_confirmed_at": ubicada.last_confirmed_at,
     }
 
 
 def _a_respuesta(ubicada: alerts_service.AlertaUbicada) -> AlertResponse:
     return AlertResponse(**_campos(ubicada))
+
+
+def _a_detalle(ubicada: alerts_service.AlertaUbicada) -> AlertDetailResponse:
+    return AlertDetailResponse(
+        **_campos(ubicada),
+        is_confirmed_by_me=ubicada.is_confirmed_by_me,
+    )
 
 
 def _verificar_publicacion(
@@ -138,19 +148,19 @@ def mis_alertas(
     return [_a_respuesta(ubicada) for ubicada in propias]
 
 
-@router.get("/{alerta_id}", response_model=AlertResponse)
+@router.get("/{alerta_id}", response_model=AlertDetailResponse)
 def detalle_alerta(
     alerta_id: uuid.UUID,
     usuario: User = Depends(get_current_user),
     session: Session = Depends(get_session),
-) -> AlertResponse:
+) -> AlertDetailResponse:
     ubicada = alerts_service.obtener_visible(session, alerta_id, usuario.id)
     if ubicada is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Alerta no encontrada",
         )
-    return _a_respuesta(ubicada)
+    return _a_detalle(ubicada)
 
 
 @router.patch("/{alerta_id}", response_model=AlertResponse)
@@ -181,6 +191,48 @@ def actualizar_alerta(
             detail="Alerta no encontrada",
         )
     return _a_respuesta(ubicada)
+
+
+@router.post(
+    "/{alerta_id}/confirmations",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def confirmar_alerta(
+    alerta_id: uuid.UUID,
+    usuario: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> Response:
+    """Confirma que una alerta de otro usuario sigue vigente."""
+    try:
+        visible = alerts_service.confirmar_alerta(
+            session, alerta_id, usuario.id
+        )
+    except alerts_service.AlertaNoConfirmableError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No se puede confirmar esta alerta",
+        ) from None
+
+    if not visible:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Alerta no encontrada",
+        )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete(
+    "/{alerta_id}/confirmations",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def retirar_confirmacion(
+    alerta_id: uuid.UUID,
+    usuario: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> Response:
+    """Retira la confirmación propia; repetir la petición no falla."""
+    alerts_service.retirar_confirmacion(session, alerta_id, usuario.id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.delete("/{alerta_id}", status_code=status.HTTP_204_NO_CONTENT)

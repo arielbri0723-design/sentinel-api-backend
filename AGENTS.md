@@ -27,8 +27,8 @@ está en desarrollo; ya incluye autenticación y alertas geolocalizadas, pero no
   solo con la URL DDL. Python 3.15 sigue diferido.
 - Fase 4 (en curso): ciclo de vida y confianza de alertas. PR 1 implementado:
   `GET /alerts/{id}`, `GET /alerts/mine` con paginación y `PATCH /alerts/{id}`
-  para extender o cerrar. Faltan confirmaciones (PR 2) y reportes (PR 3).
-  Bitácora: `docs/FASE4.md`.
+  para extender o cerrar. PR 2 implementado: confirmaciones idempotentes y
+  contadores. Falta reportes (PR 3). Bitácora: `docs/FASE4.md`.
 - Detalle completo y prompt de traspaso: `docs/INFORME_HITO1.md`.
 
 ## Comandos
@@ -67,6 +67,8 @@ docker compose logs -f api
 - Toda lectura pública de `alerts` debe incluir `is_active` y `expires_at > now()`. Las excepciones deliberadas son `/alerts/mine` y el detalle del dueño, que ven también vencidas y cerradas.
 - El estado de una alerta es derivado (`active`, `expired`, `closed`): no se guarda una columna nueva. `closed` manda sobre `expired`.
 - `PATCH /alerts/{id}` bloquea la fila con `SELECT ... FOR UPDATE`, solo actúa sobre alertas activas del dueño y no permite reabrir. Extender y cerrar son excluyentes.
+- `alert_confirmations` usa PK compuesta `(alert_id, user_id)`: la idempotencia la garantiza la base, no la aplicación. La política `INSERT` exige `user_id = usuario actual` y que la alerta sea ajena y esté activa; la `SELECT` incluye `user_id = usuario actual` para que cada uno vea y pueda retirar sus confirmaciones aunque la alerta ya esté cerrada (Postgres exige pasar la política `SELECT` para borrar la fila). Los contadores se calculan al leer con agregados; no se denormalizan.
+- Confirmar la propia alerta devuelve 409; una alerta vencida o cerrada ajena devuelve 404. Retirar una confirmación es idempotente y no depende de que la alerta siga visible.
 - `POST /alerts` pasa por `_verificar_publicacion` (`api/app/routers/alerts.py`): toma un `pg_advisory_xact_lock` por usuario, deduplica y recién después cobra cupo. Ese orden es deliberado; invertirlo quema cupo en un doble toque y corre la consulta de duplicado sin el GUC de RLS. El lock se libera en el commit o el rollback.
 - `existe_similar` no filtra por `is_active` a propósito: desactivar y republicar sería el bypass obvio.
 - La cuota vive en `api/app/limits.py` con constantes de módulo, igual que `sessions.py`. Usa sorted sets con ventana deslizante y devuelve el miembro exacto si el `INSERT` falla. No la muevas a `Settings` sin un commit aparte.
