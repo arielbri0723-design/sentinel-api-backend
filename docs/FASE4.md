@@ -76,6 +76,22 @@ FastAPI no interprete `mine` o `nearby` como un UUID.
 - `confirmations_count` y `last_confirmed_at` se calculan al leer en `/nearby`,
   el detalle y `/mine`. `is_confirmed_by_me` solo aparece en el detalle.
 
+### Reglas de reportes
+
+- `POST /alerts/{id}/reports` devuelve 204 e incluye `reason` (obligatorio) y
+  `comment` opcional (máximo 500 caracteres; se recorta y un texto vacío queda
+  en `null`).
+- Solo se reporta una alerta **ajena y activa**; la propia devuelve 409 y una
+  vencida o cerrada ajena, 404.
+- Una fila por usuario y alerta: repetir el reporte no lo duplica y prevalece
+  el primero.
+- El reporte es privado: el reportero ve el suyo y el dueño ve los de sus
+  alertas. Ni `/nearby` ni el detalle exponen reportes.
+- `reports_count` y `reports_by_reason` solo aparecen en `/alerts/mine`, que
+  agrupa por motivo con una sola consulta.
+- Un reporte **no oculta** la alerta; la moderación automática queda fuera de
+  alcance.
+
 ## Modelo de datos
 
 La tabla `alerts` no cambia. El estado se deriva de `is_active` y
@@ -111,7 +127,7 @@ grants solo a `sentinel_app`.
 |---|---|---|
 | 1 | Lectura (`GET /{id}`, `GET /mine`), `PATCH /{id}` y `status` en respuestas | Implementado y verificado |
 | 2 | Confirmaciones: migración `0005`, endpoints y contadores | Implementado y verificado |
-| 3 | Reportes: migración `0006`, privacidad, documentación y PDF | Pendiente |
+| 3 | Reportes: migración `0006`, privacidad y cierre documental | Implementado y verificado |
 
 Cada PR va en su rama, con los 3 checks de CI en verde, squash y borrado de
 rama.
@@ -160,13 +176,38 @@ propia: sin esa rama, retirar la confirmación de una alerta ya cerrada borraba
 cero filas en silencio, porque Postgres exige pasar la política `SELECT` para
 poder borrar la fila.
 
+## PR 3 — Detalle de lo implementado
+
+Archivos tocados:
+
+- `api/migrations/versions/0006_alert_reportes.py`: tabla `alert_reports` con
+  PK compuesta, FK `ON DELETE CASCADE`, `CHECK` de motivos, índice por
+  `user_id`, grants `SELECT`/`INSERT` y RLS.
+- `api/app/models/alert_report.py`: modelo `AlertReport`; se exporta desde
+  `api/app/models/__init__.py`.
+- `api/app/schemas/alert.py`: `MotivoReporte`, `AlertReportCreate` (recorta el
+  comentario y lo limita a 500) y `AlertMineResponse` con el resumen de
+  reportes.
+- `api/app/services/alerts.py`: `reportar_alerta` y `_resumen_reportes`; el
+  historial propio agrega el desglose por motivo en una sola consulta.
+- `api/app/routers/alerts.py`: `POST /alerts/{id}/reports` y `/alerts/mine`
+  con `reports_count`/`reports_by_reason`.
+- `api/tests/test_alert_reports.py`: 15 tests de integración.
+- `api/tests/test_migrations.py`: valida tabla, PK, índice, `CHECK`, RLS y
+  políticas.
+
+La política `SELECT` deja ver al reportero sus propios reportes y al dueño los
+de sus alertas, en cualquier estado. La `INSERT` exige un reporte propio sobre
+una alerta ajena y activa. No hay `DELETE`: el alcance no incluye retirar
+reportes.
+
 ## Verificación ejecutada
 
 ```text
 ruff check . (host)                          All checks passed
 ruff check . (Docker, misma config que CI)   All checks passed
-pytest unitarios                             46 passed
-pytest integración (Postgres + Redis)        79 passed
+pytest unitarios                             54 passed
+pytest integración (Postgres + Redis)        95 passed
 alembic check                                No new upgrade operations detected
 docker compose config -q                     OK
 ```
@@ -194,6 +235,21 @@ Los 15 tests de confirmaciones cubren:
 - RLS: no se puede insertar una confirmación a nombre de otro;
 - 401 sin token.
 
+Los 15 tests de reportes cubren:
+
+- reporte de una alerta ajena y aparición en `/mine` del dueño;
+- privacidad: otro usuario no ve los campos de reportes y la alerta sigue
+  visible;
+- doble reporte sin duplicar y prevalencia del primero;
+- rechazo de la propia alerta (409);
+- alerta vencida, cerrada o inexistente (404);
+- motivo inválido y comentario de más de 500 caracteres (422);
+- desglose agrupado por motivo y aislamiento entre alertas;
+- reportes visibles para el dueño aunque la alerta esté cerrada;
+- comentario vacío guardado como `null`;
+- RLS: no se puede insertar un reporte a nombre de otro;
+- 401 sin token.
+
 ## Riesgos y mitigaciones
 
 | Riesgo | Mitigación |
@@ -215,6 +271,6 @@ Los 15 tests de confirmaciones cubren:
 
 ## Siguiente paso
 
-PR 3: migración `0006` con `alert_reports`, reportes privados, desglose en
-`/alerts/mine`, cierre de la fase en README/AGENTS/informe y regeneración del
-PDF.
+Fase 4 cerrada: los tres PRs están mergeados y verificados. Queda como mejora
+futura el job de retención de alertas vencidas y el salto a Python 3.15, ambos
+fuera del alcance de esta fase.

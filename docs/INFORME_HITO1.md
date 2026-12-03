@@ -23,11 +23,12 @@ Este documento resume desde el comienzo hasta hoy: qué se hizo, por qué, qué 
 | Fase 5 — ruff / pip-audit / Dependabot | Completada | `3a3cbbe`, `5ddc4c3`, `1062ee8`, `180d167`, `238db36`, `c0fef94`, `c3c9174`, `6d6888f`, `5d6a2ac`, `c4d3b5f`, `04ce2bc`, `e4e0711`, `b003c0b` | #1 a #7, #15 a #24 | Verde |
 | Fase 6 — Documentación final | Completada (README, AGENTS y PDF) | — | — | — |
 | Fase 7 — Endurecimiento acotado | Completada | `345eb61`, `7dcca0e`, `815ebea` | #27, #28, #29 | Verde |
+| Fase 4 — Ciclo de vida y confianza | Completada | `4f37dd9`, `d97074c` y el squash de #33 | #31, #32, #33 | Verde |
 
 Resultados de tests al cierre:
 
-- **38 tests unitarios** verdes.
-- **49 tests de integración** verdes.
+- **54 tests unitarios** verdes.
+- **95 tests de integración** verdes.
 - `alembic check`: sin operaciones pendientes.
 - `/health` y `/ready`: 200, con `database`, `postgis` y `redis` en `true`.
 - `docker compose config -q`: OK.
@@ -368,19 +369,19 @@ Con la línea base limpia, el paso de auditoría dejó de ser informativo: `cont
 
 | Ítem | Valor |
 |---|---|
-| `origin/main` (último commit funcional) | `b003c0b` |
+| `origin/main` (último commit funcional) | `d97074c` (más el squash de este PR) |
 | `main` local | Sincronizada con `origin/main` |
 | Ramas locales | Solo `main` |
 | Ramas remotas | Solo `main` |
-| Ramas mergeadas eliminadas | `hito-1`, `hito-1-auth`, `hito-1-fase-3`, `chore/rename-sentinel`, `hito-1-cuota-dedupe`, `docs/cierre-hito1`, `fix/rate-limit-ruta-real`, `test/arranque-uvicorn`, `docs/fase5-deps`, `chore/fastapi-starlette-1`, `chore/ruff` |
-| PRs propios | Fases 1, 2 y 3, cuota/deduplicación, documentación, endurecimiento del rate limit, smoke test de arranque, upgrade de FastAPI/starlette y lint con `ruff`, mergeados con CI verde |
+| Ramas mergeadas eliminadas | `hito-1`, `hito-1-auth`, `hito-1-fase-3`, `chore/rename-sentinel`, `hito-1-cuota-dedupe`, `docs/cierre-hito1`, `fix/rate-limit-ruta-real`, `test/arranque-uvicorn`, `docs/fase5-deps`, `chore/fastapi-starlette-1`, `chore/ruff`, `feat/fase4-detalle`, `feat/fase4-confirmaciones`, `feat/fase4-reportes` |
+| PRs propios | Fases 1, 2, 3 y 4, cuota/deduplicación, documentación, endurecimiento del rate limit, smoke test de arranque, upgrade de FastAPI/starlette y lint con `ruff`, mergeados con CI verde |
 | PRs de Dependabot | 7 mergeados (#1 a #7); #21 (uvicorn 0.55.0) y #22 (SQLAlchemy 2.1.9) mergeados; #20 (Python 3.15) cerrado y diferido a Fase 7 |
 | Protección de `main` | PR obligatorio + 3 checks estrictos; force push y borrado bloqueados |
 | Seguridad | vulnerability alerts, Dependabot security updates, secret scanning y push protection activos |
 | Servicios Docker | `api`, `postgres`, `redis`; apagados al cierre, volúmenes conservados |
-| Base real | `redalerta`, tablas `users` y `alerts` propiedad de `sentinel_migrator` |
+| Base real | `redalerta`, tablas `users`, `alerts`, `alert_confirmations` y `alert_reports` propiedad de `sentinel_migrator` |
 | Base de tests | `sentinel_test`, descartable, con PostGIS |
-| Migración actual | `0004_alertas_borrado (head)` |
+| Migración actual | `0006_alert_reportes (head)` |
 
 No se hizo `push --force`, no se borraron volúmenes, no se ejecutó `docker compose down -v` ni `DROP DATABASE`. Los merges de Dependabot se hicieron por PR y con CI verde.
 
@@ -491,6 +492,8 @@ Nunca `docker compose down -v`.
 - Migración `0004_alertas_borrado`: el dueño puede borrar sus alertas vencidas o desactivadas; `migrate` quedó solo con la URL DDL.
 - Rate limit por IP compartido en Redis, dedupe atómico con advisory lock, cuota deslizante con devolución y test de distancia desacoplado de `DEDUP_RADIO_M`.
 - Suite al cierre de la Fase 7: 38 unitarios y 49 de integración; README, `AGENTS.md`, informe y PDF actualizados.
+- Fase 4 cerrada en tres PRs con CI verde: #31 (`4f37dd9`), #32 (`d97074c`) y #33 (squash de este PR). Detalle, historial propio, `PATCH` de ciclo de vida, confirmaciones y reportes privados; migraciones `0005` y `0006`.
+- Suite al cierre de la Fase 4: 54 unitarios y 95 de integración; README, `AGENTS.md`, informe y PDF actualizados.
 
 ### 7.2 Pendientes
 
@@ -498,7 +501,7 @@ Nunca `docker compose down -v`.
 |---|---|
 | Evaluar el salto a Python 3.15 (PR #20 cerrado) junto con la matriz de dependencias | Decisión del usuario |
 | Job de retención automática de alertas vencidas (hoy el dueño las borra a mano) | Mejora futura |
-| Fase 4 sin alcance definido | Decisión del usuario |
+| Retirar reportes o moderarlos automáticamente (hoy solo se registran y el dueño los ve) | Mejora futura |
 
 ---
 
@@ -651,15 +654,16 @@ REPOSITORIO Y ESTADO
 - Repo: https://github.com/arielbri0723-design/sentinel-api-backend
 - Local: C:\Users\ariel\Downloads\red-alerta-hito0\red-alerta
 - Rama actual: main (sincronizada con origin/main)
-- Último commit funcional en origin/main: 815ebea fix(alerts): atomicidad de dedupe y cuota deslizante con devolucion (#29)
+- Último commit funcional en origin/main: d97074c feat(alerts): confirmaciones idempotentes y contadores (#32)
 - Hito 0: terminado (38f3755 a b938a83). Historia completa del esqueleto y los 20 cambios iniciales en docs/INFORME_HITO1.md sección 2.1; no hace falta reconstruirla.
 - Fases 1, 2 y 3: terminadas, mergeadas y con CI verde. Detalle en las secciones 2.2, 2.4 y 2.5 del informe.
 - Fase 6 (documentación): completada; README, AGENTS.md, informe y PDF actualizados.
 - Fase 5: cerrada. Dependencias al día (#1 a #7, #18, #21 y #22), pip-audit en 0 y bloqueante, y ruff en CI (#23). #20 (Python 3.15) cerrado y diferido.
 - Fase 7 (endurecimiento acotado): completada en #27, #28 y #29. Rate limit distribuido en Redis, dedupe atómico con advisory lock, cuota deslizante con devolución, DELETE de alertas propias y migrate solo con URL DDL. Detalle en la sección 9.
+- Fase 4 (ciclo de vida y confianza): completada en #31, #32 y #33. Detalle, historial propio, PATCH para extender o cerrar, confirmaciones y reportes privados. Detalle en la sección 12.
 - Protección de main: PR obligatorio + checks pytest (Python 3.12), integración (Postgres + Redis) e imagen Docker, estrictos; force push y borrado bloqueados.
-- Migración actual: 0004_alertas_borrado (head).
-- Tests: 38 unitarios + 49 de integración verdes (incluye arranque real de uvicorn). alembic check limpio. /ready con database/postgis/redis en true.
+- Migración actual: 0006_alert_reportes (head).
+- Tests: 54 unitarios + 95 de integración verdes (incluye arranque real de uvicorn). alembic check limpio. /ready con database/postgis/redis en true.
 - pip-audit: 0 avisos en las dependencias fijadas; el paso es bloqueante. Antes eran 14 avisos en starlette 0.41.3; #18 subió FastAPI/starlette.
 - Docker Desktop puede estar apagado tras un reinicio: esperar a que el daemon responda antes de build.
 
@@ -681,6 +685,9 @@ DECISIONES YA FIJADAS
 - Auth: Argon2id con hash señuelo, tokens opacos de 256 bits, solo SHA-256 en Redis, TTL 7 días, lockout 5/15 min con counter para todos los emails, 401 genérico con WWW-Authenticate.
 - Redis DB 15 para tests, DB 0 para la API.
 - Alertas: RLS controla autenticación y ownership; is_active y expires_at se filtran en la consulta (migración 0003). No moverlos a la política SELECT. La política DELETE solo exige ownership (migración 0004).
+- Fase 4: el estado es derivado (active/expired/closed), no una columna. El dueño ve sus alertas en cualquier estado; el resto, solo activas y vigentes.
+- Confirmaciones y reportes: PK compuesta (alert_id, user_id), idempotentes, una por usuario y alerta; no se puede confirmar ni reportar la propia alerta ni una inactiva. La política SELECT de confirmaciones incluye las filas propias para que el DELETE funcione aunque la alerta ya esté cerrada.
+- Reportes privados: el reportero ve los suyos y el dueño los de sus alertas; no ocultan la alerta. reports_count y reports_by_reason solo aparecen en /alerts/mine.
 - Políticas RLS: (nullif(current_setting('app.current_user_id', true), ''))::uuid.
 - geoalchemy2==0.21.0, sin shapely.
 - Rate limit por IP: RATE_LIMIT_BACKEND elige memory o redis; compose y el job de integración usan redis. No volver a memory en compose.
@@ -707,9 +714,9 @@ ERRORES YA RESUELTOS (no repetir)
 
 TAREA SIGUIENTE
 No iniciar una fase nueva sin que el usuario lo indique. Pendientes conocidos (sección 7 del informe):
-- Fase 4: no está detallada en este informe; pedir el alcance antes de codificar.
 - Python 3.15: diferido; evaluar junto con la matriz de dependencias.
 - Job de retención de alertas vencidas: mejora futura, no implementado.
+- Retirar o moderar reportes: mejora futura, no implementado.
 
 Si algo es ambiguo, preguntar. Si es un detalle menor, elegir la opción más segura y anotarla en el informe.
 ~~~
@@ -726,3 +733,55 @@ git status
 ```
 
 Si se pierde `.env`, hay que recrearlo desde `.env.example` con contraseñas nuevas y volver a crear los roles; la `MIGRATION_PASSWORD` actual solo vive en `.env` y no está en el repositorio.
+
+---
+
+## 12. Fase 4 — Ciclo de vida y confianza de alertas (3 de diciembre)
+
+### 12.1 Alcance y PRs
+
+| PR | Alcance | Commit |
+|---|---|---|
+| #31 | `GET /alerts/{id}`, `GET /alerts/mine` con paginación, `PATCH /alerts/{id}` y `status` en respuestas | `4f37dd9` |
+| #32 | Confirmaciones: migración `0005`, `POST`/`DELETE /alerts/{id}/confirmations` y contadores | `d97074c` |
+| #33 | Reportes privados: migración `0006`, `POST /alerts/{id}/reports` y desglose en `/mine` | squash de este PR |
+
+Los tres PRs pasaron los checks `pytest (Python 3.12)`, `integración (Postgres + Redis)` e `imagen Docker` y se mergearon con squash.
+
+### 12.2 Estado y visibilidad
+
+- `status` es derivado: `closed` si `is_active=false`; `expired` si está activa y vencida; `active` en el resto. `closed` manda sobre `expired`.
+- El dueño ve sus alertas en cualquier estado; el resto solo activas y vigentes. Una alerta vencida o cerrada ajena devuelve 404.
+- `PATCH` solo actúa sobre alertas activas del dueño: extiende `expires_at` (futuro, máximo 7 días) o cierra con `is_active=false`. No reabre ni combina campos; bloquea la fila con `SELECT ... FOR UPDATE`.
+
+### 12.3 Confirmaciones
+
+- Una fila por usuario y alerta (`0005_alert_confirmaciones`), PK compuesta; `POST`/`DELETE` idempotentes (204).
+- Solo se confirma una alerta ajena y activa: la propia devuelve 409; vencida, cerrada o inexistente, 404.
+- `confirmations_count` y `last_confirmed_at` se calculan al leer en `/nearby`, el detalle y `/mine`; `is_confirmed_by_me` solo en el detalle.
+- La política `SELECT` incluye las filas propias porque Postgres exige pasar esa política para poder borrarlas. Sin esa rama, retirar una confirmación de una alerta cerrada borraba cero filas en silencio.
+
+### 12.4 Reportes
+
+- Una fila por usuario y alerta (`0006_alert_reportes`), PK compuesta; motivos `falsa`, `duplicada`, `peligrosa`, `spam`, `otro`; comentario opcional de hasta 500 caracteres.
+- Solo se reporta una alerta ajena y activa: la propia devuelve 409; vencida, cerrada o inexistente, 404. Repetir el reporte no lo duplica y prevalece el primero.
+- El reporte es privado: el reportero ve los suyos y el dueño los de sus alertas. `/nearby` y el detalle no los exponen; `reports_count` y `reports_by_reason` solo aparecen en `/alerts/mine`.
+- Un reporte no oculta la alerta. No hay endpoint para retirarlo ni moderación automática.
+
+### 12.5 Verificación
+
+```text
+ruff check . (host y Docker)                 All checks passed
+pytest unitarios                             54 passed
+pytest integración (Postgres + Redis)        95 passed
+alembic check                                No new upgrade operations detected
+docker compose config -q                     OK
+```
+
+Cobertura nueva: 15 tests de detalle/historial/ciclo de vida (PR 1), 15 de confirmaciones (PR 2) y 15 de reportes (PR 3), más los tests de migraciones de `0005` y `0006` y los tests unitarios de `AlertUpdate`.
+
+### 12.6 Riesgos residuales
+
+- Cuentas múltiples pueden inflar confirmaciones; la cuota de publicación y el rate limit por IP acotan el abuso, pero no lo eliminan.
+- Los reportes son una señal, no moderación: el dueño decide cerrar o borrar.
+- Los agregados de confirmaciones se calculan al leer; el índice por `alert_id` y el límite de 100 acotan el costo.

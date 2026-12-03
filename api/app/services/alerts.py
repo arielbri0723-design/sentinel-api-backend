@@ -8,7 +8,7 @@ también las alertas vencidas y cerradas.
 """
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 
 from geoalchemy2 import Geography, Geometry
@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from ..models.alert import Alert
 from ..models.alert_confirmation import AlertConfirmation
+from ..models.alert_report import AlertReport
 from ..schemas.alert import AlertCreate, EstadoAlerta
 
 DEDUP_RADIO_M = 100
@@ -34,6 +35,10 @@ class AlertaNoConfirmableError(Exception):
     """La alerta es propia o dejó de estar activa durante la petición."""
 
 
+class AlertaNoReportableError(Exception):
+    """La alerta es propia o dejó de estar activa durante la petición."""
+
+
 @dataclass(frozen=True)
 class AlertaUbicada:
     """Alerta con sus coordenadas ya decodificadas de PostGIS."""
@@ -45,6 +50,8 @@ class AlertaUbicada:
     confirmations_count: int = 0
     last_confirmed_at: datetime | None = None
     is_confirmed_by_me: bool = False
+    reports_count: int = 0
+    reports_by_reason: dict[str, int] = field(default_factory=dict)
 
 
 def _tipo_geografia() -> Geography:
@@ -268,7 +275,41 @@ def listar_propias(
         .limit(limit)
         .offset(offset)
     ).all()
-    return [_a_ubicada(fila) for fila in filas]
+    ubicadas = [_a_ubicada(fila) for fila in filas]
+    resumen = _resumen_reportes(session, [u.alerta.id for u in ubicadas])
+    return [
+        replace(
+            ubicada,
+            reports_count=sum(
+                resumen.get(ubicada.alerta.id, {}).values()
+            ),
+            reports_by_reason=resumen.get(ubicada.alerta.id, {}),
+        )
+        for ubicada in ubicadas
+    ]
+
+
+def _resumen_reportes(
+    session: Session,
+    alerta_ids: list[uuid.UUID],
+) -> dict[uuid.UUID, dict[str, int]]:
+    """Conteo de reportes por alerta y motivo, en una sola consulta.
+
+    RLS deja ver al dueño los reportes de sus alertas y al reportero los
+    propios; el filtro por `alerta_ids` no relaja esa visibilidad.
+    """
+    if not alerta_ids:
+        return {}
+
+    filas = session.execute(
+        select(AlertReport.alert_id, AlertReport.reason, func.count())
+        .where(AlertReport.alert_id.in_(alerta_ids))
+        .group_by(AlertReport.alert_id, AlertReport.reason)
+    ).all()
+    resumen: dict[uuid.UUID, dict[str, int]] = {}
+    for alerta_id, motivo, total in filas:
+        resumen.setdefault(alerta_id, {})[motivo] = total
+    return resumen
 
 
 def actualizar_alerta(
@@ -360,6 +401,49 @@ def retirar_confirmacion(
         )
     )
     session.commit()
+
+
+def reportar_alerta(
+    session: Session,
+    alerta_id: uuid.UUID,
+    usuario_id: uuid.UUID,
+    motivo: str,
+    comentario: str | None,
+) -> bool:
+    """Registra un reporte privado sobre una alerta activa ajena.
+
+    Devuelve False si la alerta no existe o no está activa. Lanza
+    `AlertaNoReportableError` si es propia o dejó de estar activa durante la
+    petición. Repetir el reporte no lo duplica: prevalece el primero.
+    """
+    alerta = session.get(Alert, alerta_id)
+    if alerta is None:
+        return False
+    if alerta.user_id == usuario_id:
+        raise AlertaNoReportableError
+    if estado_de(alerta) != "active":
+        return False
+
+    try:
+        session.execute(
+            pg_insert(AlertReport)
+            .values(
+                alert_id=alerta_id,
+                user_id=usuario_id,
+                reason=motivo,
+                comment=comentario,
+            )
+            .on_conflict_do_nothing(
+                index_elements=[AlertReport.alert_id, AlertReport.user_id]
+            )
+        )
+        session.commit()
+    except DBAPIError:
+        # La alerta pudo vencer o cerrarse entre la lectura y el INSERT:
+        # la política RLS rechaza la fila nueva.
+        session.rollback()
+        raise AlertaNoReportableError from None
+    return True
 
 
 def eliminar_alerta(session: Session, alerta_id: uuid.UUID) -> bool:
