@@ -1,11 +1,11 @@
 # Informe del Hito 1 — Sentinel API Backend
 
-**Actualizado:** 2 de diciembre de 2026  
+**Actualizado:** 4 de diciembre de 2026  
 **Repositorio:** https://github.com/arielbri0723-design/sentinel-api-backend  
-**Rama de trabajo:** `main` (sincronizada con `origin/main`)  
-**Último commit funcional en `origin/main`:** `815ebea fix(alerts): atomicidad de dedupe y cuota deslizante con devolucion (#29)` (el HEAD puede incluir commits de documentación posteriores)  
-**Estado general:** Hito 0 cerrado; Hito 1 con Fases 1, 2, 3, 5, 6 y 7 cerradas.  
-**Cobertura:** Hito 0 completo desde el esqueleto inicial (sección 2.1) y Fases 1, 2, 3, 5 y 7 del Hito 1. Los pendientes conocidos están en la sección 7.
+**Rama de trabajo:** `feat/cierre-backend` (pendiente de PR)  
+**Último commit funcional en `origin/main`:** `34c8c35 docs: fijar el commit de cierre de la fase 4 (#34)`  
+**Estado general:** Hito 0 cerrado; Hito 1 con Fases 1, 2, 3, 4, 5, 6 y 7 cerradas, más el cierre del backend.  
+**Cobertura:** Hito 0 completo desde el esqueleto inicial (sección 2.1), Fases 1, 2, 3, 4, 5 y 7 del Hito 1, y cierre del backend (sección 13). Los pendientes conocidos están en la sección 7.
 
 Este documento resume desde el comienzo hasta hoy: qué se hizo, por qué, qué decisiones quedaron fijadas, qué comandos se ejecutaron, qué incidentes ocurrieron y qué sigue. Está pensado para que pueda entregarse a otro agente sin pérdida de contexto.
 
@@ -24,11 +24,12 @@ Este documento resume desde el comienzo hasta hoy: qué se hizo, por qué, qué 
 | Fase 6 — Documentación final | Completada (README, AGENTS y PDF) | — | — | — |
 | Fase 7 — Endurecimiento acotado | Completada | `345eb61`, `7dcca0e`, `815ebea` | #27, #28, #29 | Verde |
 | Fase 4 — Ciclo de vida y confianza | Completada | `4f37dd9`, `d97074c`, `e97fbab` | #31, #32, #33 | Verde |
+| Cierre del backend — reportes y retención | Implementada en rama | Pendiente de PR | — | Local verde |
 
 Resultados de tests al cierre:
 
 - **54 tests unitarios** verdes.
-- **95 tests de integración** verdes.
+- **105 tests de integración** verdes.
 - `alembic check`: sin operaciones pendientes.
 - `/health` y `/ready`: 200, con `database`, `postgis` y `redis` en `true`.
 - `docker compose config -q`: OK.
@@ -369,19 +370,19 @@ Con la línea base limpia, el paso de auditoría dejó de ser informativo: `cont
 
 | Ítem | Valor |
 |---|---|
-| `origin/main` (último commit funcional) | `e97fbab` (squash de #33) |
+| `origin/main` (último commit funcional) | `34c8c35` (cierre documental de la Fase 4) |
 | `main` local | Sincronizada con `origin/main` |
-| Ramas locales | Solo `main` |
+| Ramas locales | `main` y `feat/cierre-backend` (pendiente de PR) |
 | Ramas remotas | Solo `main` |
 | Ramas mergeadas eliminadas | `hito-1`, `hito-1-auth`, `hito-1-fase-3`, `chore/rename-sentinel`, `hito-1-cuota-dedupe`, `docs/cierre-hito1`, `fix/rate-limit-ruta-real`, `test/arranque-uvicorn`, `docs/fase5-deps`, `chore/fastapi-starlette-1`, `chore/ruff`, `feat/fase4-detalle`, `feat/fase4-confirmaciones`, `feat/fase4-reportes` |
-| PRs propios | Fases 1, 2, 3 y 4, cuota/deduplicación, documentación, endurecimiento del rate limit, smoke test de arranque, upgrade de FastAPI/starlette y lint con `ruff`, mergeados con CI verde |
+| PRs propios | Fases 1, 2, 3 y 4, cuota/deduplicación, documentación, endurecimiento del rate limit, smoke test de arranque, upgrade de FastAPI/starlette y lint con `ruff`, mergeados con CI verde; cierre del backend pendiente de PR |
 | PRs de Dependabot | 7 mergeados (#1 a #7); #21 (uvicorn 0.55.0) y #22 (SQLAlchemy 2.1.9) mergeados; #20 (Python 3.15) cerrado y diferido a Fase 7 |
 | Protección de `main` | PR obligatorio + 3 checks estrictos; force push y borrado bloqueados |
 | Seguridad | vulnerability alerts, Dependabot security updates, secret scanning y push protection activos |
-| Servicios Docker | `api`, `postgres`, `redis`; apagados al cierre, volúmenes conservados |
+| Servicios Docker | `api`, `postgres`, `redis` y `retention` (perfil `jobs`); apagados al cierre, volúmenes conservados |
 | Base real | `redalerta`, tablas `users`, `alerts`, `alert_confirmations` y `alert_reports` propiedad de `sentinel_migrator` |
 | Base de tests | `sentinel_test`, descartable, con PostGIS |
-| Migración actual | `0006_alert_reportes (head)` |
+| Migración actual | `0007_retirar_reportes (head)` |
 
 No se hizo `push --force`, no se borraron volúmenes, no se ejecutó `docker compose down -v` ni `DROP DATABASE`. Los merges de Dependabot se hicieron por PR y con CI verde.
 
@@ -415,6 +416,8 @@ No se hizo `push --force`, no se borraron volúmenes, no se ejecutó `docker com
 24. **Orden de publicación:** advisory lock por usuario → dedupe → cuota. El cupo se devuelve si el `INSERT` falla.
 25. **Borrado propio:** la política `DELETE` solo exige ownership (`0004_alertas_borrado`); el estado se filtra en las lecturas.
 26. **`migrate` solo con URL DDL:** la suite de integración usa `migrate-test`, que tiene además las URLs de la app y de `sentinel_test`.
+27. **Retiro de reportes con RLS:** la política `DELETE` de `alert_reports` exige `user_id = usuario actual`; el dueño de la alerta no puede borrar reportes ajenos. El `DELETE` necesita pasar también la política `SELECT`, y la rama `user_id = usuario actual` ya la cumple.
+28. **Retención sin credenciales DDL:** el job recorre usuarios y fija el GUC de RLS de cada dueño antes del `DELETE`; no usa `BYPASSRLS` ni el rol migrador. La gracia y el intervalo salen de `Settings`, no de constantes mágicas.
 
 ---
 
@@ -436,6 +439,9 @@ cmd /c 'docker compose --profile migrate run --rm migrate alembic current 2>&1'
 cmd /c 'docker compose --profile migrate run --rm migrate alembic check 2>&1'
 cmd /c 'docker compose --profile migrate run --rm migrate-test alembic downgrade base 2>&1'
 cmd /c 'docker compose --profile migrate run --rm migrate-test alembic upgrade head 2>&1'
+
+cmd /c 'docker compose --profile jobs run --rm retention python -m app.jobs.retention 2>&1'
+docker compose --profile jobs up -d retention
 
 docker compose config -q
 ```
@@ -494,14 +500,17 @@ Nunca `docker compose down -v`.
 - Suite al cierre de la Fase 7: 38 unitarios y 49 de integración; README, `AGENTS.md`, informe y PDF actualizados.
 - Fase 4 cerrada en tres PRs con CI verde: #31 (`4f37dd9`), #32 (`d97074c`) y #33 (`e97fbab`). Detalle, historial propio, `PATCH` de ciclo de vida, confirmaciones y reportes privados; migraciones `0005` y `0006`.
 - Suite al cierre de la Fase 4: 54 unitarios y 95 de integración; README, `AGENTS.md`, informe y PDF actualizados.
+- Cierre del backend implementado en `feat/cierre-backend`: migración `0007_retirar_reportes`, `DELETE /alerts/{id}/reports` y job de retención con gracia configurable.
+- Suite al cierre del backend: 54 unitarios y 105 de integración; `ruff` limpio y `alembic upgrade head` aplicado en la base real y en `sentinel_test`.
 
 ### 7.2 Pendientes
 
 | Pendiente | Fase |
 |---|---|
 | Evaluar el salto a Python 3.15 (PR #20 cerrado) junto con la matriz de dependencias | Decisión del usuario |
-| Job de retención automática de alertas vencidas (hoy el dueño las borra a mano) | Mejora futura |
-| Retirar reportes o moderarlos automáticamente (hoy solo se registran y el dueño los ve) | Mejora futura |
+| App Flutter y SDK | Etapa posterior |
+| Despliegue real (dominio, TLS, secretos, backups) | Etapa posterior |
+| Moderación automática o panel de administración | Solo con una fase aprobada |
 
 ---
 
@@ -638,7 +647,7 @@ El último punto demuestra que el contador del rate limit sobrevive al reinicio 
 
 - Si Redis cae, el rate limit por IP queda en fail-open. Las sesiones también fallan, así que la exposición es acotada.
 - El advisory lock serializa las publicaciones de un mismo usuario. Bajo muchas peticiones concurrentes, la espera puede agotar el `statement_timeout` y devolver 500; no afecta la integridad.
-- No hay job de retención: las alertas vencidas permanecen hasta que el dueño las borra. Un job automático queda como mejora futura.
+- El job de retención ya existe (`api/app/jobs/retention.py`), pero recorre todos los usuarios en una sola transacción; con muchas cuentas conviene paginar y commitear por lote.
 - Python 3.15 sigue diferido: la imagen y las dependencias no se validaron contra esa versión.
 
 ---
@@ -653,17 +662,18 @@ Actuá como Senior Backend Engineer + AppSec. Continuá el Hito 1 de Sentinel AP
 REPOSITORIO Y ESTADO
 - Repo: https://github.com/arielbri0723-design/sentinel-api-backend
 - Local: C:\Users\ariel\Downloads\red-alerta-hito0\red-alerta
-- Rama actual: main (sincronizada con origin/main)
-- Último commit funcional en origin/main: e97fbab feat(alerts): reportes privados y cierre de la fase 4 (#33)
+- Rama actual: feat/cierre-backend (pendiente de PR; main en 34c8c35)
+- Último commit funcional en origin/main: 34c8c35 docs: fijar el commit de cierre de la fase 4 (#34)
 - Hito 0: terminado (38f3755 a b938a83). Historia completa del esqueleto y los 20 cambios iniciales en docs/INFORME_HITO1.md sección 2.1; no hace falta reconstruirla.
 - Fases 1, 2 y 3: terminadas, mergeadas y con CI verde. Detalle en las secciones 2.2, 2.4 y 2.5 del informe.
 - Fase 6 (documentación): completada; README, AGENTS.md, informe y PDF actualizados.
 - Fase 5: cerrada. Dependencias al día (#1 a #7, #18, #21 y #22), pip-audit en 0 y bloqueante, y ruff en CI (#23). #20 (Python 3.15) cerrado y diferido.
 - Fase 7 (endurecimiento acotado): completada en #27, #28 y #29. Rate limit distribuido en Redis, dedupe atómico con advisory lock, cuota deslizante con devolución, DELETE de alertas propias y migrate solo con URL DDL. Detalle en la sección 9.
 - Fase 4 (ciclo de vida y confianza): completada en #31, #32 y #33. Detalle, historial propio, PATCH para extender o cerrar, confirmaciones y reportes privados. Detalle en la sección 12.
+- Cierre del backend: implementado en feat/cierre-backend. Migración 0007, DELETE /alerts/{id}/reports y job de retención. Detalle en docs/CIERRE_BACKEND.md y sección 13.
 - Protección de main: PR obligatorio + checks pytest (Python 3.12), integración (Postgres + Redis) e imagen Docker, estrictos; force push y borrado bloqueados.
-- Migración actual: 0006_alert_reportes (head).
-- Tests: 54 unitarios + 95 de integración verdes (incluye arranque real de uvicorn). alembic check limpio. /ready con database/postgis/redis en true.
+- Migración actual: 0007_retirar_reportes (head).
+- Tests: 54 unitarios + 105 de integración verdes (incluye arranque real de uvicorn). alembic check limpio. /ready con database/postgis/redis en true.
 - pip-audit: 0 avisos en las dependencias fijadas; el paso es bloqueante. Antes eran 14 avisos en starlette 0.41.3; #18 subió FastAPI/starlette.
 - Docker Desktop puede estar apagado tras un reinicio: esperar a que el daemon responda antes de build.
 
@@ -687,7 +697,8 @@ DECISIONES YA FIJADAS
 - Alertas: RLS controla autenticación y ownership; is_active y expires_at se filtran en la consulta (migración 0003). No moverlos a la política SELECT. La política DELETE solo exige ownership (migración 0004).
 - Fase 4: el estado es derivado (active/expired/closed), no una columna. El dueño ve sus alertas en cualquier estado; el resto, solo activas y vigentes.
 - Confirmaciones y reportes: PK compuesta (alert_id, user_id), idempotentes, una por usuario y alerta; no se puede confirmar ni reportar la propia alerta ni una inactiva. La política SELECT de confirmaciones incluye las filas propias para que el DELETE funcione aunque la alerta ya esté cerrada.
-- Reportes privados: el reportero ve los suyos y el dueño los de sus alertas; no ocultan la alerta. reports_count y reports_by_reason solo aparecen en /alerts/mine.
+- Reportes privados: el reportero ve los suyos y el dueño los de sus alertas; no ocultan la alerta. reports_count y reports_by_reason solo aparecen en /alerts/mine. El reportero puede retirar su reporte con DELETE /alerts/{id}/reports (política DELETE propia, migración 0007).
+- Retención: el job fija el GUC RLS de cada dueño y borra sus alertas vencidas hace más de ALERT_RETENTION_DAYS (30 por defecto); no usa credenciales DDL ni BYPASSRLS. El servicio retention (perfil jobs) repite la pasada cada RETENTION_INTERVAL_HOURS (24 por defecto).
 - Políticas RLS: (nullif(current_setting('app.current_user_id', true), ''))::uuid.
 - geoalchemy2==0.21.0, sin shapely.
 - Rate limit por IP: RATE_LIMIT_BACKEND elige memory o redis; compose y el job de integración usan redis. No volver a memory en compose.
@@ -700,6 +711,7 @@ COMANDOS QUE FUNCIONAN (PowerShell, usar cmd /c '... 2>&1')
 - cmd /c 'docker compose --profile migrate run --rm migrate alembic upgrade head 2>&1'
 - cmd /c 'docker compose --profile migrate run --rm migrate alembic check 2>&1'
 - cmd /c 'docker compose --profile migrate run --rm migrate-test alembic downgrade base 2>&1'
+- cmd /c 'docker compose --profile jobs run --rm retention python -m app.jobs.retention 2>&1'
 - docker compose config -q
 - cd api; ..\.venv\Scripts\ruff.exe check .
 NO usar: docker compose run --rm api alembic upgrade head (api no tiene URL DDL a propósito).
@@ -713,10 +725,11 @@ ERRORES YA RESUELTOS (no repetir)
 - PowerShell marca Exit code 1 por stderr de Docker: envolver con cmd /c.
 
 TAREA SIGUIENTE
-No iniciar una fase nueva sin que el usuario lo indique. Pendientes conocidos (sección 7 del informe):
+El backend está cerrado; no iniciar Flutter, hardware ni despliegue sin que el usuario lo indique. Pendientes conocidos (sección 7 del informe):
 - Python 3.15: diferido; evaluar junto con la matriz de dependencias.
-- Job de retención de alertas vencidas: mejora futura, no implementado.
-- Retirar o moderar reportes: mejora futura, no implementado.
+- App Flutter y SDK: etapa posterior.
+- Despliegue real (dominio, TLS, secretos, backups): etapa posterior.
+- Moderación automática o panel admin: solo con una fase aprobada.
 
 Si algo es ambiguo, preguntar. Si es un detalle menor, elegir la opción más segura y anotarla en el informe.
 ~~~
@@ -766,7 +779,7 @@ Los tres PRs pasaron los checks `pytest (Python 3.12)`, `integración (Postgres 
 - Una fila por usuario y alerta (`0006_alert_reportes`), PK compuesta; motivos `falsa`, `duplicada`, `peligrosa`, `spam`, `otro`; comentario opcional de hasta 500 caracteres.
 - Solo se reporta una alerta ajena y activa: la propia devuelve 409; vencida, cerrada o inexistente, 404. Repetir el reporte no lo duplica y prevalece el primero.
 - El reporte es privado: el reportero ve los suyos y el dueño los de sus alertas. `/nearby` y el detalle no los exponen; `reports_count` y `reports_by_reason` solo aparecen en `/alerts/mine`.
-- Un reporte no oculta la alerta. No hay endpoint para retirarlo ni moderación automática.
+- Un reporte no oculta la alerta. El reportero puede retirar el suyo con `DELETE /alerts/{id}/reports` (cierre del backend, sección 13); la moderación automática sigue fuera de alcance.
 
 ### 12.5 Verificación
 
@@ -785,3 +798,49 @@ Cobertura nueva: 15 tests de detalle/historial/ciclo de vida (PR 1), 15 de confi
 - Cuentas múltiples pueden inflar confirmaciones; la cuota de publicación y el rate limit por IP acotan el abuso, pero no lo eliminan.
 - Los reportes son una señal, no moderación: el dueño decide cerrar o borrar.
 - Los agregados de confirmaciones se calculan al leer; el índice por `alert_id` y el límite de 100 acotan el costo.
+
+---
+
+## 13. Cierre del backend — Reportes y retención (4 de diciembre)
+
+### 13.1 Alcance
+
+Se cerraron los dos pendientes funcionales del backend sin tocar Flutter ni desplegar infraestructura:
+
+| Pendiente | Solución |
+|---|---|
+| Un reporte no se podía retirar | `DELETE /alerts/{id}/reports`, idempotente y limitado al reportero por RLS |
+| Las alertas vencidas quedaban para siempre | Job `python -m app.jobs.retention` con gracia configurable |
+
+### 13.2 Retiro de reportes
+
+- Migración `0007_retirar_reportes`: `GRANT DELETE` y política `alert_reports_delete` con `USING (user_id = usuario actual)`.
+- El endpoint responde 204 aunque el reporte no exista. La RLS impide que un usuario borre el reporte de otro o que el dueño de la alerta retire reportes ajenos.
+- El reportero puede retirar su reporte aunque la alerta ya esté cerrada, porque su propia fila siempre pasa la política `SELECT` que PostgreSQL exige para el `DELETE`.
+- `/alerts/mine` refleja el desglose actualizado después del retiro.
+
+### 13.3 Retención
+
+- `api/app/jobs/retention.py` borra alertas con `expires_at < now() - ALERT_RETENTION_DAYS` (30 días por defecto).
+- Recorre usuarios y fija `app.current_user_id` con `set_config(..., true)` antes de cada `DELETE`: usa `sentinel_app`, sin credenciales DDL ni `BYPASSRLS`.
+- Las confirmaciones y reportes asociados se eliminan por `ON DELETE CASCADE`.
+- `ALERT_RETENTION_DAYS` y `RETENTION_INTERVAL_HOURS` salen de `Settings`. El servicio `retention` (perfil `jobs`) corre en loop; `python -m app.jobs.retention` hace una sola pasada para cron o systemd.
+- `purgar_vencidas(..., usuario_ids=...)` permite purgas dirigidas y evita que las pruebas toquen datos de otros usuarios.
+
+### 13.4 Verificación
+
+```text
+ruff check .                                  All checks passed
+pytest unitarios                              54 passed
+pytest integración (Postgres + Redis)         105 passed
+alembic upgrade head (real y sentinel_test)   OK, 0007_retirar_reportes
+docker compose --profile jobs config -q       OK
+```
+
+Cobertura nueva: 5 tests de retiro de reportes y 5 de retención, más la actualización de `test_migrations` para exigir 3 políticas en `alert_reports`.
+
+### 13.5 Riesgos residuales
+
+- El job recorre todos los usuarios en una sola transacción; si el volumen crece, conviene paginar y commitear por lote.
+- La retención se basa en `expires_at`, no en `created_at`: una alerta cerrada antes de vencer se conserva hasta su fecha de expiración.
+- Python 3.15 sigue diferido; Flutter, hardware y despliegue real quedan fuera de este cierre.

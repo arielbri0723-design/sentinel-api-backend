@@ -267,10 +267,10 @@ Los 15 tests de reportes cubren:
 - Ocultamiento automático por reportes.
 - Verificación de email, recuperación de contraseña, OAuth o refresh tokens.
 - HTTPS, reverse proxy, backups, métricas y despliegue productivo.
-- Job de retención de alertas vencidas.
 
 ## Siguiente paso
 
-Fase 4 cerrada: los tres PRs están mergeados y verificados. Queda como mejora
-futura el job de retención de alertas vencidas y el salto a Python 3.15, ambos
-fuera del alcance de esta fase.
+Fase 4 cerrada: los tres PRs están mergeados y verificados. El cierre posterior
+del backend (4 de diciembre) agregó el retiro de reportes propios y el job de
+retención de alertas vencidas; ver `docs/CIERRE_BACKEND.md`. Python 3.15 sigue
+diferido.
