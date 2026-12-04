@@ -446,6 +446,21 @@ def reportar_alerta(
     return True
 
 
+def retirar_reporte(
+    session: Session,
+    alerta_id: uuid.UUID,
+    usuario_id: uuid.UUID,
+) -> None:
+    """Borra el reporte propio; repetir la petición no falla."""
+    session.execute(
+        delete(AlertReport).where(
+            AlertReport.alert_id == alerta_id,
+            AlertReport.user_id == usuario_id,
+        )
+    )
+    session.commit()
+
+
 def eliminar_alerta(session: Session, alerta_id: uuid.UUID) -> bool:
     """Borra solo si RLS la deja visible para el usuario de la sesión."""
     resultado = session.execute(delete(Alert).where(Alert.id == alerta_id))

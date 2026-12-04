@@ -278,6 +278,20 @@ def reportar_alerta(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.delete(
+    "/{alerta_id}/reports",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def retirar_reporte(
+    alerta_id: uuid.UUID,
+    usuario: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+) -> Response:
+    """Retira el reporte propio; repetir la petición no falla."""
+    alerts_service.retirar_reporte(session, alerta_id, usuario.id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.delete("/{alerta_id}", status_code=status.HTTP_204_NO_CONTENT)
 def eliminar_alerta(
     alerta_id: uuid.UUID,

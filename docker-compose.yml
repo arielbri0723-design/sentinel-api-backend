@@ -98,6 +98,28 @@ services:
     command: ["alembic", "upgrade", "head"]
     restart: "no"
 
+  # Job de retención: borra alertas vencidas hace más de
+  # ALERT_RETENTION_DAYS días. No se levanta con la API; se activa con
+  #   docker compose --profile jobs up -d retention
+  # y repite la pasada cada RETENTION_INTERVAL_HOURS horas. Para una sola
+  # pasada (cron externo): docker compose --profile jobs run --rm retention
+  #   python -m app.jobs.retention
+  retention:
+    build: ./api
+    profiles: ["jobs"]
+    init: true
+    environment:
+      DATABASE_URL: postgresql://sentinel_app:${APP_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      RATE_LIMIT_BACKEND: redis
+      ALERT_RETENTION_DAYS: ${ALERT_RETENTION_DAYS:-30}
+      RETENTION_INTERVAL_HOURS: ${RETENTION_INTERVAL_HOURS:-24}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["python", "-m", "app.jobs.retention", "--loop"]
+    restart: unless-stopped
+
   # Herramienta de desarrollo: no se levanta salvo que lo pidas
   # (docker compose --profile tools up)
   pgadmin:

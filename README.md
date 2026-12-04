@@ -14,7 +14,8 @@ Todavía no incluye la app móvil.
   - **Fase 2:** registro, login, logout y sesiones opacas en Redis, con Argon2id, lockout y rate limit.
   - **Fase 3:** alertas con `geography(Point,4326)`, búsqueda por cercanía y RLS de Postgres.
 - **Fase 7 (completada):** rate limit por IP compartido en Redis, dedupe atómico con advisory lock por usuario, cuota deslizante con devolución de cupo y borrado de alertas propias. Las Fases 5 y 6 están cerradas: dependencias al día, `pip-audit` en 0 y bloqueante, y `ruff` en CI.
-- **Fase 4 (en curso):** ciclo de vida y confianza de alertas. El PR 1 (detalle, historial propio, paginación y cierre/extensión) está implementado; confirmaciones y reportes quedan para los PR 2 y 3. Detalle en `docs/FASE4.md`.
+- **Fase 4 (completada):** ciclo de vida y confianza de alertas: detalle, historial propio, `PATCH` para extender o cerrar, confirmaciones idempotentes y reportes privados con desglose. Detalle en `docs/FASE4.md`.
+- **Cierre del backend (completado):** retiro de reportes propios y job de retención de alertas vencidas, con documentación y suite al día. Detalle en `docs/CIERRE_BACKEND.md`.
 - **CI:** `main` protegida con PR obligatorio y 3 checks estrictos (`pytest`, `integración`, `imagen Docker`); el job de tests corre `ruff` y `pip-audit` como pasos bloqueantes.
 
 ## Tecnologías
@@ -111,7 +112,7 @@ Requisito: Docker Desktop **iniciado** (si no, `docker compose` falla con `canno
 1. Crea tu archivo de entorno:
    - Windows PowerShell: `Copy-Item .env.example .env`
    - Linux / macOS: `cp .env.example .env`
-2. Abre `.env` y reemplaza los valores de ejemplo por contraseñas propias, largas, distintas entre sí y solo con letras y números. Los símbolos (`@ : / # ?`) rompen las URLs de conexión. Hay cinco contraseñas: `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `PGADMIN_PASSWORD`, `APP_PASSWORD` (la que usa la API para conectarse a Postgres) y `MIGRATION_PASSWORD` (solo la usan las migraciones). Este archivo no se sube al repositorio.
+2. Abre `.env` y reemplaza los valores de ejemplo por contraseñas propias, largas, distintas entre sí y solo con letras y números. Los símbolos (`@ : / # ?`) rompen las URLs de conexión. Hay cinco contraseñas: `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `PGADMIN_PASSWORD`, `APP_PASSWORD` (la que usa la API para conectarse a Postgres) y `MIGRATION_PASSWORD` (solo la usan las migraciones). Este archivo no se sube al repositorio. Opcionalmente, `ALERT_RETENTION_DAYS` (30 por defecto) y `RETENTION_INTERVAL_HOURS` (24 por defecto) ajustan el job de retención.
 3. Levanta los servicios:
 
 ```bash
@@ -124,6 +125,12 @@ docker compose up --build
 docker compose ps                    # estado y salud de cada contenedor
 docker compose logs -f api           # ver los logs de la API en vivo
 docker compose down                  # apagar (los datos se conservan)
+
+# Job de retención: una pasada manual
+docker compose --profile jobs run --rm retention python -m app.jobs.retention
+
+# Job de retención: una pasada cada RETENTION_INTERVAL_HOURS horas
+docker compose --profile jobs up -d retention
 ```
 
 > `docker compose down -v` borra también los volúmenes: **se pierden todos los datos** de Postgres y Redis. Solo para empezar de cero.
@@ -159,6 +166,7 @@ Todos se exponen solo en `127.0.0.1` (tu computadora).
 | API | 8000 |
 | PostgreSQL + PostGIS | 5432 |
 | pgAdmin (opcional: `docker compose --profile tools up`) | 5050 |
+| Job de retención (opcional: `docker compose --profile jobs up -d retention`) | sin puerto |
 
 Redis solo es accesible desde la red interna de Docker.
 
@@ -203,13 +211,16 @@ Los tokens son opacos (no JWT): en Redis solo se guarda su SHA-256, con TTL de 7
 - `POST /alerts/{id}/confirmations` → 204, idempotente. Confirma que una alerta activa de otro usuario sigue vigente; la propia devuelve 409 y una vencida o cerrada ajena, 404.
 - `DELETE /alerts/{id}/confirmations` → 204, idempotente. Retira la confirmación propia, aunque la alerta ya no sea visible.
 - `POST /alerts/{id}/reports` → 204, idempotente. Cuerpo: `reason` (`falsa`, `duplicada`, `peligrosa`, `spam`, `otro`) y `comment` opcional (máximo 500 caracteres). Solo alertas ajenas y activas; la propia devuelve 409 y una vencida o cerrada ajena, 404. El reporte es privado y no oculta la alerta.
+- `DELETE /alerts/{id}/reports` → 204, idempotente. Retira el reporte propio, aunque la alerta ya esté cerrada; no puede borrar el reporte de otro usuario.
 - `DELETE /alerts/{id}` → 204 si la alerta es propia, aunque esté vencida o desactivada; 404 si es ajena o inexistente.
 
 Las alertas activas las ve cualquier usuario autenticado; el detalle de una vencida o cerrada y el historial propio quedan limitados al dueño. Crear, actualizar y borrar también quedan limitados al dueño mediante RLS de Postgres.
 
 Las confirmaciones son una por usuario y alerta: la clave primaria compuesta hace idempotente el `POST` y la RLS impide confirmar la propia alerta, una alerta inactiva o insertar filas a nombre de otro. Cada usuario siempre ve y puede retirar sus propias confirmaciones, incluso cuando la alerta ya está cerrada; el contador y `last_confirmed_at` se calculan al leer, sin denormalizar.
 
-Los reportes siguen la misma regla de una fila por usuario y alerta. La RLS deja ver al reportero los suyos y al dueño los de sus alertas, en cualquier estado; no hay endpoint para retirarlos. `/nearby` y el detalle nunca exponen reportes: el conteo y el desglose por motivo (`reports_count`, `reports_by_reason`) solo aparecen en `/alerts/mine`. Reportar no oculta la alerta.
+Los reportes siguen la misma regla de una fila por usuario y alerta. La RLS deja ver al reportero los suyos y al dueño los de sus alertas, en cualquier estado; el reportero puede retirar el suyo con `DELETE /alerts/{id}/reports`. `/nearby` y el detalle nunca exponen reportes: el conteo y el desglose por motivo (`reports_count`, `reports_by_reason`) solo aparecen en `/alerts/mine`. Reportar no oculta la alerta.
+
+El job de retención borra las alertas que vencieron hace más de `ALERT_RETENTION_DAYS` días (30 por defecto). Recorre a cada dueño con su contexto RLS, así que no puede borrar alertas ajenas, y las confirmaciones y reportes asociados se eliminan en cascada. Se ejecuta con `python -m app.jobs.retention` desde cron o con el servicio `retention` (`--profile jobs`), que repite la pasada cada `RETENTION_INTERVAL_HOURS` horas (24 por defecto).
 
 La cuota de publicación se controla por cuenta y vive en Redis, con un script Lua que poda, evalúa y agrega las dos ventanas deslizantes en un solo viaje atómico. Un `pg_advisory_xact_lock` por usuario serializa la deduplicación y el `INSERT`: dos peticiones idénticas simultáneas devuelven una 201 y una 409. La deduplicación consulta la misma transacción donde RLS tiene el usuario fijado, y no filtra por `is_active`: si lo hiciera, desactivar una alerta y volver a publicarla sería el bypass más obvio. El 409 no devuelve el `id` de la alerta existente, para no convertirse en un oráculo de enumeración por sondeo de coordenadas.
 
@@ -230,7 +241,7 @@ docker compose up -d
 docker compose --profile migrate run --rm migrate-test python -m pytest -q -m integration
 ```
 
-Al cierre de la Fase 4 la suite tiene **54 tests unitarios** y **95 de integración**. Uno de los de integración levanta uvicorn real en un subproceso y valida `/health` y `/ready`.
+Al cierre del backend la suite tiene **54 tests unitarios** y **105 de integración**. Uno de los de integración levanta uvicorn real en un subproceso y valida `/health` y `/ready`.
 
 El comando `docker compose run --rm api python -m pytest -m integration` **no** sirve: la API no recibe `MIGRATION_DATABASE_URL` a propósito.
 
