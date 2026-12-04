@@ -63,6 +63,56 @@ jobs:
           cp .env.example .env
           docker compose --profile tools config -q
 
+      - name: Validar compose de producción
+        run: |
+          docker compose --env-file deploy/.env.prod.example \
+            -f docker-compose.yml -f deploy/docker-compose.prod.yml config -q
+
+      - name: Validar Caddyfile
+        run: |
+          docker run --rm \
+            -e DOMAIN=example.com \
+            -e ACME_EMAIL=admin@example.com \
+            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+
+      - name: Validar scripts de despliegue
+        run: bash -n scripts/*.sh
+
+      # Un volumen limpio es el caso real de un VPS nuevo. Este paso detecta
+      # errores de sintaxis o de sustitución de variables en los init scripts.
+      - name: Validar init de Postgres en volumen limpio
+        run: |
+          trap 'docker rm -f sentinel-init-test' EXIT
+          docker run -d --name sentinel-init-test \
+            -e POSTGRES_DB=sentinel \
+            -e POSTGRES_USER=sentinel \
+            -e POSTGRES_PASSWORD=test \
+            -e APP_PASSWORD=apppass \
+            -e MIGRATION_PASSWORD=migpass \
+            -v "$PWD/api/db/init:/docker-entrypoint-initdb.d:ro" \
+            postgis/postgis:16-3.4
+          for _ in $(seq 1 60); do
+            roles=$(docker exec sentinel-init-test psql -U sentinel -d sentinel -tAc \
+              "SELECT count(*) FROM pg_roles WHERE rolname IN ('sentinel_app','sentinel_migrator')" \
+              2>/dev/null || true)
+            db=$(docker exec sentinel-init-test psql -U sentinel -d sentinel -tAc \
+              "SELECT count(*) FROM pg_database WHERE datname = 'sentinel_test'" \
+              2>/dev/null || true)
+            gis=$(docker exec sentinel-init-test psql -U sentinel -d sentinel_test -tAc \
+              "SELECT count(*) FROM pg_extension WHERE extname = 'postgis'" \
+              2>/dev/null || true)
+            if [ "$roles" = "2" ] && [ "$db" = "1" ] && [ "$gis" = "1" ]; then
+              break
+            fi
+            sleep 2
+          done
+          if [ "$roles" != "2" ] || [ "$db" != "1" ] || [ "$gis" != "1" ]; then
+            echo "init incompleto: roles=$roles db=$db gis=$gis" >&2
+            docker logs sentinel-init-test
+            exit 1
+          fi
+
   integration:
     name: integración (Postgres + Redis)
     runs-on: ubuntu-latest
