@@ -11,7 +11,8 @@ SELECT format(
   'CREATE ROLE sentinel_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD %L',
   :'migrator_password'
 )
-WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sentinel_migrator')\gexec
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'sentinel_migrator')
+\gexec
 GRANT CONNECT ON DATABASE :"db_name" TO sentinel_migrator;
 GRANT USAGE, CREATE ON SCHEMA public TO sentinel_migrator;
 SQL
@@ -21,7 +22,8 @@ SQL
 psql -v ON_ERROR_STOP=1 \
   --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
 SELECT 'CREATE DATABASE sentinel_test OWNER sentinel_migrator'
-WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'sentinel_test')\gexec
+WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'sentinel_test')
+\gexec
 SQL
 
 psql -v ON_ERROR_STOP=1 \

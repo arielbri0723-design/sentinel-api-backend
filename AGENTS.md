@@ -31,8 +31,11 @@ está en desarrollo; ya incluye autenticación y alertas geolocalizadas, pero no
   `docs/FASE4.md`.
 - Cierre del backend completado: retiro de reportes propios y job de retención
   de alertas vencidas (`api/app/jobs/retention.py`), con migración `0007`.
-  Bitácora: `docs/CIERRE_BACKEND.md`. Python 3.15 sigue diferido; Flutter y el
-  despliegue real quedan fuera de este backend.
+  Bitácora: `docs/CIERRE_BACKEND.md`. Python 3.15 sigue diferido.
+- Despliegue mínimo preparado: override `deploy/docker-compose.prod.yml` con
+  Caddy y TLS, scripts `scripts/backup.sh`, `scripts/restore.sh` y
+  `scripts/deploy.sh`, más el runbook `docs/DESPLIEGUE.md`. Falta ejecutarlo en
+  un VPS real; Flutter y hardware siguen fuera de este backend.
 - Detalle completo y prompt de traspaso: `docs/INFORME_HITO1.md`.
 
 ## Comandos
@@ -56,6 +59,13 @@ docker compose --profile jobs run --rm retention python -m app.jobs.retention
 
 # job de retención: loop cada RETENTION_INTERVAL_HOURS horas
 docker compose --profile jobs up -d retention
+
+# despliegue en el servidor (requiere .env de producción con DOMAIN)
+./scripts/deploy.sh
+
+# backup y simulacro de restore en una base descartable
+./scripts/backup.sh
+./scripts/restore.sh backups/sentinel-<fecha>.dump
 
 # estado y logs
 docker compose ps
@@ -87,6 +97,10 @@ docker compose logs -f api
 - La cuota vive en `api/app/limits.py` con constantes de módulo, igual que `sessions.py`. Usa sorted sets con ventana deslizante y devuelve el miembro exacto si el `INSERT` falla. No la muevas a `Settings` sin un commit aparte.
 - La política `DELETE` solo exige ownership: el dueño puede borrar sus alertas activas, vencidas o desactivadas. RLS sigue impidiendo borrar las ajenas.
 - `SessionLocal` usa `expire_on_commit=False` porque los servicios hacen `commit()` dentro de la transacción donde RLS fijó el GUC. Es un requisito de RLS, no una preferencia de rendimiento.
+- Producción usa `deploy/docker-compose.prod.yml` como override del compose base; no duplicar servicios en un compose nuevo. Caddy es el único punto de entrada público y `/ready` queda bloqueado desde internet.
+- Los init de Postgres (`api/db/init/01-app-role.sh` y `02-migrator-role.sh`) deben crear `sentinel_app` y `sentinel_migrator`; si se tocan, probarlos con un volumen vacío, no solo con el volumen existente.
+- Los scripts de `scripts/` son de Linux y se validan en CI con `bash -n`. No commitear `.env` ni dumps: `backups/` está ignorado.
+- Las migraciones son solo hacia adelante. Un rollback de código no revierte el esquema; para eso se restaura un backup, con la pérdida de datos posterior.
 
 ## Entorno y datos (importante)
 

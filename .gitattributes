@@ -1,0 +1,3 @@
+# Los scripts de shell deben conservar LF: un shebang con CRLF falla dentro
+# de los contenedores Linux con "bad interpreter".
+*.sh text eol=lf

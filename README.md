@@ -16,6 +16,7 @@ Todavía no incluye la app móvil.
 - **Fase 7 (completada):** rate limit por IP compartido en Redis, dedupe atómico con advisory lock por usuario, cuota deslizante con devolución de cupo y borrado de alertas propias. Las Fases 5 y 6 están cerradas: dependencias al día, `pip-audit` en 0 y bloqueante, y `ruff` en CI.
 - **Fase 4 (completada):** ciclo de vida y confianza de alertas: detalle, historial propio, `PATCH` para extender o cerrar, confirmaciones idempotentes y reportes privados con desglose. Detalle en `docs/FASE4.md`.
 - **Cierre del backend (completado):** retiro de reportes propios y job de retención de alertas vencidas, con documentación y suite al día. Detalle en `docs/CIERRE_BACKEND.md`.
+- **Despliegue mínimo (preparado):** Compose de producción con Caddy y TLS, scripts de backup/restore/deploy y runbook para un VPS. Falta ejecutarlo en un servidor real. Detalle en `docs/DESPLIEGUE.md`.
 - **CI:** `main` protegida con PR obligatorio y 3 checks estrictos (`pytest`, `integración`, `imagen Docker`); el job de tests corre `ruff` y `pip-audit` como pasos bloqueantes.
 
 ## Tecnologías
@@ -247,7 +248,23 @@ El comando `docker compose run --rm api python -m pytest -m integration` **no** 
 
 Uno de los tests fuerza `search_path=pg_catalog` para que `postgis_version()` no se resuelva y verifica que `check_postgis()` devuelva `false`. Es el test que impide que se repita el falso verde de `/ready`: con la implementación vieja (`pg_available_extensions`) falla.
 
-En cada push a `main` y en cada pull request, GitHub Actions corre tres jobs en paralelo: los tests unitarios con Python 3.12, los tests dentro de la imagen Docker construida, y los de integración contra servicios reales de PostGIS y Redis. El job de integración crea los roles, la base `sentinel_test` y aplica las migraciones antes de correr los tests. También valida el `docker-compose.yml`. El estado se ve en el badge de arriba.
+En cada push a `main` y en cada pull request, GitHub Actions corre tres jobs en paralelo: los tests unitarios con Python 3.12, los tests dentro de la imagen Docker construida, y los de integración contra servicios reales de PostGIS y Redis. El job de integración crea los roles, la base `sentinel_test` y aplica las migraciones antes de correr los tests. El job de imagen también valida el compose base, el compose de producción, el Caddyfile, la sintaxis de los scripts y el init de Postgres en un volumen limpio. El estado se ve en el badge de arriba.
+
+## Despliegue
+
+El despliegue de referencia es un VPS Linux con Docker Compose, Caddy y TLS automático. La guía completa está en [`docs/DESPLIEGUE.md`](docs/DESPLIEGUE.md).
+
+```bash
+cp deploy/.env.prod.example .env
+chmod 600 .env
+# Completar DOMAIN, ACME_EMAIL y las contraseñas.
+./scripts/deploy.sh
+```
+
+- `deploy/docker-compose.prod.yml` agrega Caddy y los ajustes de producción.
+- `scripts/backup.sh` genera un dump verificable; `scripts/restore.sh` lo prueba en una base descartable.
+- `scripts/deploy.sh` hace backup previo, aplica migraciones y espera los healthchecks.
+- `/ready` queda bloqueado desde internet; el monitoreo externo usa `/health`.
 
 ## Seguridad (nivel desarrollo)
 
@@ -260,7 +277,7 @@ En cada push a `main` y en cada pull request, GitHub Actions corre tres jobs en 
 - El contenedor de la API corre como usuario sin privilegios (`appuser`), no como root.
 - Redis exige contraseña y guarda sus datos con persistencia AOF.
 - Las contraseñas viven en `.env`, que está en `.gitignore`.
-- Los servicios solo escuchan en localhost.
+- Los servicios solo escuchan en localhost. En producción, Caddy es el único punto de entrada público (80/443) y termina TLS; Postgres y la API no se publican a internet.
 - El acceso a la base se limita con `connect_timeout` y `statement_timeout`, para que `/ready` nunca quede colgado.
 
 ## Sobre el desarrollo
