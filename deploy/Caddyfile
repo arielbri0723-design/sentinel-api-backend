@@ -1,0 +1,26 @@
+# Caddy termina TLS y hace de único punto de entrada público.
+# El dominio y el correo de ACME llegan por variables de entorno.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# /ready revela el estado de Postgres y Redis: se usa para operación
+	# interna, no para internet. El monitoreo externo usa /health.
+	@ready path /ready
+	respond @ready 404
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	reverse_proxy api:8000
+
+	log {
+		output stdout
+		format json
+	}
+}
