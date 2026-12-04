@@ -99,6 +99,17 @@ def _reportar(
     )
 
 
+def _retirar_reporte(
+    cliente: TestClient,
+    cabecera: dict[str, str],
+    alerta_id,
+):
+    return cliente.delete(
+        f"/alerts/{alerta_id}/reports",
+        headers=cabecera,
+    )
+
+
 def _con_contexto(usuario_id: uuid.UUID):
     """Sesión de la API con el mismo contexto RLS que fija get_current_user."""
     session = SessionLocal()
@@ -331,6 +342,70 @@ def test_no_se_puede_insertar_un_reporte_a_nombre_de_otro(
         with pytest.raises(DBAPIError):
             session.flush()
         session.rollback()
+
+
+def test_retirar_reporte_propio_actualiza_el_desglose(cliente, usuario_a):
+    _, cabecera_a = usuario_a
+    _, cabecera_b = _crear_usuario(cliente)
+    creada = _crear_alerta(cliente, cabecera_a).json()
+    assert (
+        _reportar(cliente, cabecera_b, creada["id"], "spam").status_code
+        == 204
+    )
+    assert _propia(cliente, cabecera_a, creada["id"])["reports_count"] == 1
+
+    assert _retirar_reporte(cliente, cabecera_b, creada["id"]).status_code == 204
+
+    propia = _propia(cliente, cabecera_a, creada["id"])
+    assert propia["reports_count"] == 0
+    assert propia["reports_by_reason"] == {}
+
+
+def test_retirar_reporte_es_idempotente(cliente, usuario_a):
+    _, cabecera_a = usuario_a
+    _, cabecera_b = _crear_usuario(cliente)
+    creada = _crear_alerta(cliente, cabecera_a).json()
+    assert _reportar(cliente, cabecera_b, creada["id"]).status_code == 204
+
+    assert _retirar_reporte(cliente, cabecera_b, creada["id"]).status_code == 204
+    assert _retirar_reporte(cliente, cabecera_b, creada["id"]).status_code == 204
+
+
+def test_no_se_puede_retirar_el_reporte_de_otro(cliente, usuario_a):
+    _, cabecera_a = usuario_a
+    _, cabecera_b = _crear_usuario(cliente)
+    _, cabecera_c = _crear_usuario(cliente)
+    creada = _crear_alerta(cliente, cabecera_a).json()
+    assert _reportar(cliente, cabecera_b, creada["id"]).status_code == 204
+
+    # RLS filtra la fila ajena: la petición es idempotente y no borra nada.
+    assert _retirar_reporte(cliente, cabecera_c, creada["id"]).status_code == 204
+    # El dueño ve el reporte por la política SELECT, pero no puede borrarlo.
+    assert _retirar_reporte(cliente, cabecera_a, creada["id"]).status_code == 204
+    assert _propia(cliente, cabecera_a, creada["id"])["reports_count"] == 1
+
+
+def test_el_reportero_puede_retirar_su_reporte_con_la_alerta_cerrada(
+    cliente, usuario_a
+):
+    _, cabecera_a = usuario_a
+    _, cabecera_b = _crear_usuario(cliente)
+    creada = _crear_alerta(cliente, cabecera_a).json()
+    assert _reportar(cliente, cabecera_b, creada["id"]).status_code == 204
+    assert cliente.patch(
+        f"/alerts/{creada['id']}",
+        json={"is_active": False},
+        headers=cabecera_a,
+    ).status_code == 200
+
+    assert _retirar_reporte(cliente, cabecera_b, creada["id"]).status_code == 204
+    assert _propia(cliente, cabecera_a, creada["id"])["reports_count"] == 0
+
+
+def test_sin_token_no_se_puede_retirar_un_reporte(cliente):
+    alerta_id = uuid.uuid4()
+
+    assert cliente.delete(f"/alerts/{alerta_id}/reports").status_code == 401
 
 
 def test_sin_token_no_se_puede_reportar(cliente):

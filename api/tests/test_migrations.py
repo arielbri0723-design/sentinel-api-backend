@@ -200,12 +200,20 @@ def test_la_tabla_de_reportes_tiene_rls(test_engine: Engine) -> None:
                 "WHERE tablename = 'alert_reports' AND cmd = 'SELECT'"
             )
         ).scalar_one()
+        politica_delete = connection.execute(
+            text(
+                "SELECT qual FROM pg_policies "
+                "WHERE tablename = 'alert_reports' AND cmd = 'DELETE'"
+            )
+        ).scalar_one()
 
     assert rls is True
     assert forzada is True
-    assert politicas == 2
+    assert politicas == 3
     # El reportero siempre ve los suyos; el dueño ve los de sus alertas.
     assert politica_select.lstrip("(").startswith("user_id =")
+    # Solo el reportero puede retirar su propio reporte.
+    assert politica_delete.lstrip("(").startswith("user_id =")
 
 
 def test_las_migraciones_suben_y_bajan(test_engine: Engine) -> None:
