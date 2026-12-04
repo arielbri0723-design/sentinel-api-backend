@@ -48,12 +48,24 @@ Cobertura nueva:
 - 5 tests de retención: gracia, varios usuarios, cascada de confirmaciones y reportes, purga dirigida y `days=0`.
 - `test_migrations` ahora exige 3 políticas en `alert_reports` y valida la política `DELETE`.
 
+### 4.1 Incidente de CI: `opentelemetry-api`
+
+El primer intento del PR falló en los tres checks. La causa no estaba en los
+cambios: una instalación limpia resolvió `opentelemetry-api 1.46.0`, que cambió
+la firma de `get_logger()` y rompe la telemetría nativa de FastAPI 0.165 con
+`TypeError`. En local no aparecía porque la imagen conservaba la 1.45.3.
+
+Se fijó `opentelemetry-api==1.45.3` en `api/requirements.txt`, la última versión
+compatible con FastAPI 0.165. Con el pin, la suite volvió a verde (54 unitarios
+y 105 de integración) y CI reconstruyó la imagen desde cero.
+
 ## 5. Riesgos residuales
 
 - El job recorre todos los usuarios en una sola transacción. Con muchas cuentas, la transacción puede ser larga; si el volumen crece, conviene paginar usuarios y commitear por lote.
 - La retención se basa en `expires_at`, no en `created_at`: una alerta cerrada antes de vencer se conserva hasta que pase su fecha de expiración.
 - El `DELETE` en cascada depende de las claves foráneas; si en el futuro se agrega una tabla hija sin `ON DELETE CASCADE`, la retención fallará y hará rollback (lo deseable).
 - Python 3.15 sigue diferido: la imagen y las dependencias no se validaron contra esa versión.
+- La telemetría de FastAPI 0.165 queda atada a `opentelemetry-api 1.45.3`; al actualizar FastAPI hay que revisar esa restricción.
 - Flutter, hardware y despliegue real quedan fuera de este cierre.
 
 ## 6. Pendientes fuera del backend

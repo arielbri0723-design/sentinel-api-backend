@@ -839,8 +839,11 @@ docker compose --profile jobs config -q       OK
 
 Cobertura nueva: 5 tests de retiro de reportes y 5 de retención, más la actualización de `test_migrations` para exigir 3 políticas en `alert_reports`.
 
+Incidente de CI: una instalación limpia resolvió `opentelemetry-api 1.46.0`, que cambió `get_logger()` y rompió la telemetría nativa de FastAPI 0.165. Se fijó `opentelemetry-api==1.45.3` en `api/requirements.txt`; la suite volvió a verde.
+
 ### 13.5 Riesgos residuales
 
 - El job recorre todos los usuarios en una sola transacción; si el volumen crece, conviene paginar y commitear por lote.
 - La retención se basa en `expires_at`, no en `created_at`: una alerta cerrada antes de vencer se conserva hasta su fecha de expiración.
+- La telemetría de FastAPI 0.165 queda atada a `opentelemetry-api 1.45.3`; al actualizar FastAPI hay que revisar esa restricción.
 - Python 3.15 sigue diferido; Flutter, hardware y despliegue real quedan fuera de este cierre.
