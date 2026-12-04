@@ -2,10 +2,10 @@
 
 **Actualizado:** 4 de diciembre de 2026  
 **Repositorio:** https://github.com/arielbri0723-design/sentinel-api-backend  
-**Rama de trabajo:** `feat/cierre-backend` (pendiente de PR)  
-**Último commit funcional en `origin/main`:** `34c8c35 docs: fijar el commit de cierre de la fase 4 (#34)`  
-**Estado general:** Hito 0 cerrado; Hito 1 con Fases 1, 2, 3, 4, 5, 6 y 7 cerradas, más el cierre del backend.  
-**Cobertura:** Hito 0 completo desde el esqueleto inicial (sección 2.1), Fases 1, 2, 3, 4, 5 y 7 del Hito 1, y cierre del backend (sección 13). Los pendientes conocidos están en la sección 7.
+**Rama de trabajo:** `feat/despliegue-minimo` (pendiente de PR)  
+**Último commit funcional en `origin/main`:** `4f0dfce feat: cerrar backend con retiro de reportes y retencion (#35)`  
+**Estado general:** Hito 0 cerrado; Hito 1 con Fases 1, 2, 3, 4, 5, 6 y 7 cerradas, más el cierre del backend y el kit de despliegue mínimo.  
+**Cobertura:** Hito 0 completo desde el esqueleto inicial (sección 2.1), Fases 1, 2, 3, 4, 5 y 7 del Hito 1, cierre del backend (sección 13) y preparación del despliegue (sección 14). Los pendientes conocidos están en la sección 7.
 
 Este documento resume desde el comienzo hasta hoy: qué se hizo, por qué, qué decisiones quedaron fijadas, qué comandos se ejecutaron, qué incidentes ocurrieron y qué sigue. Está pensado para que pueda entregarse a otro agente sin pérdida de contexto.
 
@@ -24,7 +24,8 @@ Este documento resume desde el comienzo hasta hoy: qué se hizo, por qué, qué 
 | Fase 6 — Documentación final | Completada (README, AGENTS y PDF) | — | — | — |
 | Fase 7 — Endurecimiento acotado | Completada | `345eb61`, `7dcca0e`, `815ebea` | #27, #28, #29 | Verde |
 | Fase 4 — Ciclo de vida y confianza | Completada | `4f37dd9`, `d97074c`, `e97fbab` | #31, #32, #33 | Verde |
-| Cierre del backend — reportes y retención | Implementada en rama | Pendiente de PR | — | Local verde |
+| Cierre del backend — reportes y retención | Completada | `4f0dfce` | #35 | Verde |
+| Despliegue mínimo — Compose, Caddy y backups | Preparado en rama | Pendiente de PR | — | Local verde |
 
 Resultados de tests al cierre:
 
@@ -32,7 +33,9 @@ Resultados de tests al cierre:
 - **105 tests de integración** verdes.
 - `alembic check`: sin operaciones pendientes.
 - `/health` y `/ready`: 200, con `database`, `postgis` y `redis` en `true`.
-- `docker compose config -q`: OK.
+- `docker compose config -q`: OK, también con el override de producción.
+- Caddyfile: `Valid configuration`; init en volumen limpio: roles, logins y PostGIS OK.
+- Backup y restore de prueba: 1 usuario, 0 alertas, OK.
 - `pip-audit` (2/12): **0 avisos** en las dependencias fijadas y paso **bloqueante** en CI (#18). Antes eran 14 avisos (7 únicos) en `starlette 0.41.3`; la corrección exigió subir FastAPI y Starlette.
 - `ruff` (2/12): **0 hallazgos** con la configuración de `api/pyproject.toml`; `ruff check .` corre en el job `pytest` (#23).
 
@@ -500,8 +503,9 @@ Nunca `docker compose down -v`.
 - Suite al cierre de la Fase 7: 38 unitarios y 49 de integración; README, `AGENTS.md`, informe y PDF actualizados.
 - Fase 4 cerrada en tres PRs con CI verde: #31 (`4f37dd9`), #32 (`d97074c`) y #33 (`e97fbab`). Detalle, historial propio, `PATCH` de ciclo de vida, confirmaciones y reportes privados; migraciones `0005` y `0006`.
 - Suite al cierre de la Fase 4: 54 unitarios y 95 de integración; README, `AGENTS.md`, informe y PDF actualizados.
-- Cierre del backend implementado en `feat/cierre-backend`: migración `0007_retirar_reportes`, `DELETE /alerts/{id}/reports` y job de retención con gracia configurable.
+- Cierre del backend implementado y mergeado en #35 (`4f0dfce`): migración `0007_retirar_reportes`, `DELETE /alerts/{id}/reports` y job de retención con gracia configurable.
 - Suite al cierre del backend: 54 unitarios y 105 de integración; `ruff` limpio y `alembic upgrade head` aplicado en la base real y en `sentinel_test`.
+- Despliegue mínimo preparado en `feat/despliegue-minimo`: override de producción con Caddy/TLS, scripts de backup/restore/deploy y runbook. No se ejecutó en un VPS real.
 
 ### 7.2 Pendientes
 
@@ -509,7 +513,7 @@ Nunca `docker compose down -v`.
 |---|---|
 | Evaluar el salto a Python 3.15 (PR #20 cerrado) junto con la matriz de dependencias | Decisión del usuario |
 | App Flutter y SDK | Etapa posterior |
-| Despliegue real (dominio, TLS, secretos, backups) | Etapa posterior |
+| Despliegue real (VPS, dominio, TLS, backups) | Kit listo; falta ejecutarlo en un servidor |
 | Moderación automática o panel de administración | Solo con una fase aprobada |
 
 ---
@@ -847,3 +851,84 @@ Incidente de CI: una instalación limpia resolvió `opentelemetry-api 1.46.0`, q
 - La retención se basa en `expires_at`, no en `created_at`: una alerta cerrada antes de vencer se conserva hasta su fecha de expiración.
 - La telemetría de FastAPI 0.165 queda atada a `opentelemetry-api 1.45.3`; al actualizar FastAPI hay que revisar esa restricción.
 - Python 3.15 sigue diferido; Flutter, hardware y despliegue real quedan fuera de este cierre.
+
+---
+
+## 14. Preparación del despliegue mínimo (4 de diciembre)
+
+### 14.1 Alcance
+
+Se preparó la Fase A del plan recomendado: dejar el backend listo para un VPS
+con HTTPS, backups y actualizaciones seguras, **sin ejecutar todavía el
+despliegue real**. No hay VPS, dominio ni secretos de producción en este
+entorno, así que esa parte queda como paso operativo del usuario.
+
+### 14.2 Artefactos
+
+| Archivo | Función |
+|---|---|
+| `deploy/docker-compose.prod.yml` | Override de producción: Caddy, TLS, proxy headers y rotación de logs |
+| `deploy/Caddyfile` | HTTPS automático, HSTS, bloqueo de `/ready` desde internet |
+| `deploy/.env.prod.example` | Plantilla de entorno de producción, sin secretos reales |
+| `scripts/deploy.sh` | Backup previo, migraciones, `up --wait` y retención |
+| `scripts/backup.sh` | `pg_dump -Fc` verificado y retención de backups |
+| `scripts/restore.sh` | Restore en base descartable, con protección de producción |
+| `scripts/_compose.sh` | Utilidades compartidas y detección del override |
+| `docs/DESPLIEGUE.md` | Runbook: VPS, DNS, TLS, backups, rollback, monitoreo |
+| `.gitattributes` | Fuerza LF en los `.sh` para que el shebang funcione en Linux |
+
+### 14.3 Bug encontrado y corregido
+
+El init de Postgres tenía un fallo latente: `psql` no sustituye variables
+dentro de bloques `DO $$ ... $$`, así que `01-app-role.sh` nunca creaba
+`sentinel_app` en un volumen limpio. En el volumen local ya existía el rol
+creado a mano, por eso no se había notado. Se reemplazó el bloque por
+`\gexec`, que arma el SQL y lo ejecuta después. También se corrigió
+`02-migrator-role.sh` para que `\gexec` esté en su propia línea y se forzó LF
+en todos los scripts: un shebang con CRLF falla dentro del contenedor con
+`bad interpreter`.
+
+El caso se probó con un volumen descartable: se crearon `sentinel_app` y
+`sentinel_migrator` sin superusuario, ambos con login, `sentinel_app` con
+`USAGE` en `public`, `sentinel_migrator` con `CREATE`, y la base
+`sentinel_test` con PostGIS.
+
+### 14.4 Verificación
+
+```text
+ruff check .                                              All checks passed
+pytest unitarios                                          54 passed
+pytest integración (Postgres + Redis)                     105 passed
+docker compose --profile tools config -q                  OK
+docker compose --profile jobs config -q                   OK
+compose de producción con deploy/.env.prod.example        OK
+caddy validate                                            Valid configuration
+bash -n scripts/*.sh api/db/init/*.sh                     OK
+init en volumen limpio                                    roles, logins y PostGIS OK
+backup + restore en sentinel_restore                      1 usuario, 0 alertas, dueño sentinel_migrator OK
+```
+
+No se ejecutó `scripts/deploy.sh` contra un servidor real: requiere VPS,
+dominio y DNS, que no están disponibles en este entorno.
+
+### 14.5 Riesgos residuales
+
+- Un solo VPS: si se cae, el servicio se cae. Para un piloto cerrado es
+  aceptable; para producción masiva hace falta alta disponibilidad.
+- El backup vive en el mismo servidor hasta que se configure una copia externa.
+- Los secretos están en `.env` con permisos `600`; no hay vault.
+- Las migraciones son solo hacia adelante: un rollback de código no revierte el
+  esquema. El backup previo al deploy es obligatorio.
+- El init de producción también crea `sentinel_test`, una base vacía que no se
+  usa. Es inocua y se puede eliminar en una fase posterior.
+- Caddy y Let's Encrypt dependen de que el DNS esté bien configurado antes del
+  primer arranque; si no, el certificado no se emite.
+
+### 14.6 Criterios de aceptación del despliegue real
+
+- `https://<dominio>/health` responde 200 con `{"status":"ok"}`.
+- `/ready` responde 404 desde internet.
+- El certificado TLS es válido y renueva sin intervención.
+- Un backup diario se genera y un restore devuelve los mismos conteos.
+- Reiniciar el VPS deja los servicios arriba sin pasos manuales.
+- Un deploy desde `main` termina con los servicios sanos y la retención activa.
