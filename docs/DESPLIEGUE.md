@@ -9,6 +9,7 @@ se puede reemplazar por infraestructura administrada cuando haya usuarios.
 Incluye:
 
 - Docker Compose con `api`, `postgres`, `redis`, `retention` y `caddy`.
+- PWA instalable servida por Caddy en la raíz del dominio, sin build ni Node.
 - TLS automático con Let's Encrypt y redirección HTTP → HTTPS.
 - `/ready` bloqueado desde internet; el monitoreo externo usa `/health`.
 - Migraciones con el rol `sentinel_migrator`, separado de la API.
@@ -21,6 +22,8 @@ No incluye:
 - Base de datos administrada, WAF, CDN ni protección DDoS dedicada.
 - Secretos en un vault; se usa un `.env` con permisos `600`.
 - App Flutter ni hardware.
+- Proveedor de tiles: el piloto usa los tiles estándar de OpenStreetMap, que no
+  están pensados para tráfico alto.
 
 ## 2. Requisitos
 
@@ -114,6 +117,40 @@ curl -o /dev/null -s -w '%{http_code}\n' \
 docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml ps
 docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml logs -f caddy
 ```
+
+### Cliente web y primer piloto
+
+Caddy ya sirve `./web:/srv/web:ro` en la raíz del dominio. No hay un contenedor
+aparte ni un paso de build: el mismo `deploy.sh` publica la PWA. Verificá:
+
+```bash
+curl -sI "https://$(grep '^DOMAIN=' .env | cut -d= -f2 | tr -d '\r')/" \
+  | grep -iE 'HTTP/|content-security-policy|referrer-policy'
+# 200, CSP estricta y strict-origin-when-cross-origin
+
+curl -s "https://<dominio>/manifest.webmanifest" | head
+```
+
+En el navegador, la app debe cargar sin errores en consola, mostrar los tiles,
+permitir instalar la PWA y sobrevivir a un recargado sin conexión (shell). El
+service worker nunca cachea `/auth`, `/alerts`, `/health` ni los tiles.
+
+Antes de abrir el registro, probá el flujo completo con dos cuentas: crear,
+confirmar, reportar, extender, cerrar, eliminar y salir. El piloto debe ser
+cerrado y con invitación: 10 a 20 personas de una misma comunidad o barrio,
+durante 2 o 3 semanas.
+
+Qué mirar en el piloto:
+
+- Cuántas cuentas vuelven a abrir la app al menos dos días distintos.
+- Alertas creadas por persona y cuántas reciben confirmaciones.
+- Reportes por motivo y alertas eliminadas por sus dueños.
+- Errores de consola y respuestas 4xx/5xx en los logs de Caddy y la API.
+
+Sentinel no es un servicio de emergencia. Antes de invitar gente, dejá claro que
+no reemplaza al 911 y que no se toleran datos personales, acusaciones ni
+vigilantismo. Si aparecen reportes de doxxing, cortá el piloto y revisá el caso
+antes de seguir.
 
 ## 5. Backups y restore
 
@@ -210,6 +247,7 @@ Opcional: Uptime Kuma en el mismo VPS o un servicio externo gratuito.
 - [ ] `5432` y `8000` cerrados en el firewall.
 - [ ] SSH solo con clave; contraseña y login de root deshabilitados.
 - [ ] `/ready` responde 404 desde internet.
+- [ ] La PWA carga en la raíz, con CSP y `Referrer-Policy` correctos.
 - [ ] HTTPS válido y HSTS presente.
 - [ ] Backup diario y restore de prueba exitoso.
 - [ ] Copia externa del backup.
@@ -226,3 +264,7 @@ Opcional: Uptime Kuma en el mismo VPS o un servicio externo gratuito.
 - Un deploy desde `main` termina con los servicios sanos y la retención
   corriendo.
 - Reiniciar el VPS deja los servicios arriba sin pasos manuales.
+- `https://<dominio>/` sirve la PWA instalable y el flujo de dos cuentas
+  (crear, confirmar, reportar, cerrar y eliminar) funciona sin errores.
+- El piloto cerrado mide retorno real: al menos una parte de los invitados
+  vuelve a abrir la app en días distintos, no solo el día de la invitación.

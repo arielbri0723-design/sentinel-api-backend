@@ -17,7 +17,28 @@
 		-Server
 	}
 
-	reverse_proxy api:8000
+	# La PWA y la API comparten origen: no hace falta CORS.
+	@api path /auth /auth/* /alerts /alerts/* /health
+	handle @api {
+		reverse_proxy api:8000
+	}
+
+	# Cliente estático (PWA). Una ruta desconocida cae en index.html.
+	handle {
+		root * /srv/web
+		header {
+			Content-Security-Policy "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'"
+			X-Content-Type-Options "nosniff"
+			X-Frame-Options "DENY"
+			# OSM exige un Referer válido para sus tiles; solo se comparte el origen.
+			Referrer-Policy "strict-origin-when-cross-origin"
+			X-Robots-Tag "noindex, nofollow"
+		}
+		@manifest path /manifest.webmanifest
+		header @manifest Content-Type "application/manifest+json"
+		try_files {path} /index.html
+		file_server
+	}
 
 	log {
 		output stdout

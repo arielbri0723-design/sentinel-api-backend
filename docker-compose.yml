@@ -61,6 +61,23 @@ services:
     stop_grace_period: 30s
     restart: unless-stopped
 
+  # Cliente de desarrollo: sirve la PWA y proxya la API por el mismo origen.
+  # No se levanta salvo que lo pidas:
+  #   docker compose --profile web up -d web
+  # Queda en http://127.0.0.1:8080. En producción Caddy sirve `web/` directo.
+  web:
+    image: caddy:2-alpine
+    profiles: ["web"]
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./web/Caddyfile.dev:/etc/caddy/Caddyfile:ro
+      - ./web:/srv/web:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
   # Job de migraciones de producción: único lugar con credenciales DDL.
   # No se levanta con `docker compose up`; se ejecuta a pedido:
   #   docker compose --profile migrate run --rm migrate alembic upgrade head
