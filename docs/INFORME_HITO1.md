@@ -2,8 +2,8 @@
 
 **Actualizado:** 5 de diciembre de 2026  
 **Repositorio:** https://github.com/arielbri0723-design/sentinel-api-backend  
-**Rama de trabajo:** `feat/pwa-piloto` (pendiente de PR)  
-**Último commit en `origin/main` antes de este cambio:** `f409603 feat: preparar despliegue minimo con Caddy, backups y runbook (#36)`  
+**Rama de trabajo:** `main`  
+**Último commit en `origin/main`:** `47c2f88 feat: agregar PWA minima para validar el piloto (#37)`  
 **Estado general:** Hito 0 cerrado; Hito 1 con Fases 1, 2, 3, 4, 5, 6 y 7 cerradas, más el cierre del backend, el kit de despliegue mínimo y la PWA para el piloto.  
 **Cobertura:** Hito 0 completo desde el esqueleto inicial (sección 2.1), Fases 1, 2, 3, 4, 5 y 7 del Hito 1, cierre del backend (sección 13), preparación del despliegue (sección 14) y PWA del piloto (sección 15). Los pendientes conocidos están en la sección 7.
 
@@ -26,7 +26,7 @@ Este documento resume desde el comienzo hasta hoy: qué se hizo, por qué, qué 
 | Fase 4 — Ciclo de vida y confianza | Completada | `4f37dd9`, `d97074c`, `e97fbab` | #31, #32, #33 | Verde |
 | Cierre del backend — reportes y retención | Completada | `4f0dfce` | #35 | Verde |
 | Despliegue mínimo — Compose, Caddy y backups | Completada | `f409603` | #36 | Verde |
-| PWA para el piloto — cliente web same-origin | Preparada en rama | Pendiente de PR | — | Local verde |
+| PWA para el piloto — cliente web same-origin | Completada | `47c2f88` | #37 | Verde |
 
 Resultados de tests al cierre:
 
@@ -374,9 +374,9 @@ Con la línea base limpia, el paso de auditoría dejó de ser informativo: `cont
 
 | Ítem | Valor |
 |---|---|
-| `origin/main` (último commit funcional) | `f409603` (kit de despliegue mínimo) |
+| `origin/main` (último commit funcional) | `47c2f88` (PWA del piloto) |
 | `main` local | Sincronizada con `origin/main` |
-| Ramas locales | `main` y `feat/pwa-piloto` (pendiente de PR) |
+| Ramas locales | `main` |
 | Ramas remotas | Solo `main` |
 | Ramas mergeadas eliminadas | `hito-1`, `hito-1-auth`, `hito-1-fase-3`, `chore/rename-sentinel`, `hito-1-cuota-dedupe`, `docs/cierre-hito1`, `fix/rate-limit-ruta-real`, `test/arranque-uvicorn`, `docs/fase5-deps`, `chore/fastapi-starlette-1`, `chore/ruff`, `feat/fase4-detalle`, `feat/fase4-confirmaciones`, `feat/fase4-reportes` |
 | PRs propios | Fases 1, 2, 3 y 4, cuota/deduplicación, documentación, endurecimiento del rate limit, smoke test de arranque, upgrade de FastAPI/starlette y lint con `ruff`, mergeados con CI verde; cierre del backend pendiente de PR |
@@ -507,7 +507,7 @@ Nunca `docker compose down -v`.
 - Cierre del backend implementado y mergeado en #35 (`4f0dfce`): migración `0007_retirar_reportes`, `DELETE /alerts/{id}/reports` y job de retención con gracia configurable.
 - Suite al cierre del backend: 54 unitarios y 105 de integración; `ruff` limpio y `alembic upgrade head` aplicado en la base real y en `sentinel_test`.
 - Despliegue mínimo mergeado en #36 (`f409603`): override de producción con Caddy/TLS, scripts de backup/restore/deploy y runbook. No se ejecutó en un VPS real.
-- PWA del piloto preparada en `feat/pwa-piloto`: cliente same-origin sin build, mapa, ciclo completo de alertas, manifest, service worker, CSP y validación estática en CI.
+- PWA del piloto mergeada en #37 (`47c2f88`): cliente same-origin sin build, mapa, ciclo completo de alertas, manifest, service worker, CSP y validación estática en CI.
 
 ### 7.2 Pendientes
 
