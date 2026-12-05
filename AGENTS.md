@@ -36,6 +36,12 @@ está en desarrollo; ya incluye autenticación y alertas geolocalizadas, pero no
   Caddy y TLS, scripts `scripts/backup.sh`, `scripts/restore.sh` y
   `scripts/deploy.sh`, más el runbook `docs/DESPLIEGUE.md`. Falta ejecutarlo en
   un VPS real; Flutter y hardware siguen fuera de este backend.
+- Cliente web / PWA listo para el piloto (`web/`): HTML, CSS y JavaScript
+  nativos, Leaflet vendorizado, sin build ni Node. Caddy sirve la PWA en la raíz
+  del mismo origen y hace proxy de `/auth`, `/alerts` y `/health`, así que no
+  hace falta CORS. Cubre registro, login, mapa, crear, confirmar, reportar,
+  “Mis alertas”, extender, cerrar, eliminar y logout. Validado con Lighthouse
+  (accesibilidad y buenas prácticas 100) y un flujo real de punta a punta.
 - Detalle completo y prompt de traspaso: `docs/INFORME_HITO1.md`.
 
 ## Comandos
@@ -53,6 +59,13 @@ docker compose run --rm --no-deps api ruff check .
 # tests de integración (requieren Postgres y Redis arriba)
 docker compose up -d
 docker compose --profile migrate run --rm migrate-test python -m pytest -q -m integration
+
+# PWA en desarrollo: Caddy sirve web/ y hace proxy same-origin de la API
+docker compose --profile web up -d --build
+# abrir http://127.0.0.1:8080
+
+# validación estática de la PWA (sin Node)
+python scripts/check_web.py
 
 # job de retención: una pasada manual
 docker compose --profile jobs run --rm retention python -m app.jobs.retention
@@ -98,6 +111,12 @@ docker compose logs -f api
 - La política `DELETE` solo exige ownership: el dueño puede borrar sus alertas activas, vencidas o desactivadas. RLS sigue impidiendo borrar las ajenas.
 - `SessionLocal` usa `expire_on_commit=False` porque los servicios hacen `commit()` dentro de la transacción donde RLS fijó el GUC. Es un requisito de RLS, no una preferencia de rendimiento.
 - Producción usa `deploy/docker-compose.prod.yml` como override del compose base; no duplicar servicios en un compose nuevo. Caddy es el único punto de entrada público y `/ready` queda bloqueado desde internet.
+- La PWA es un cliente estático sin build: no agregar Node, bundlers ni frameworks. `web/js/app.js` importa `config.js` y `map.js` como módulos ES; `config.js` se carga por import, no por `<script>` global.
+- La PWA comparte origen con la API a propósito: la API no tiene CORS. Si algún día se separan los dominios, hay que agregar CORS en el backend y actualizar `apiBase` en `web/js/config.js`.
+- La CSP es estricta: no hay scripts ni estilos inline, y todo se renderiza con `textContent`. `scripts/check_web.py` falla si aparece `eval`, `new Function` o un recurso local inexistente.
+- Los tiles de OpenStreetMap exigen un `Referer` válido: mantener `Referrer-Policy "strict-origin-when-cross-origin"`. Los tiles estándar son solo para el piloto; con tráfico real hace falta un proveedor de tiles.
+- El token se guarda en `localStorage` con su vencimiento y se limpia al recibir 401. Es aceptable para el piloto; una app con requisitos más altos debería migrar a cookies `HttpOnly` o un almacenamiento más seguro.
+- No tocar `C:\Users\ariel\Downloads\mi-dinero`: es otro proyecto ajeno a Sentinel.
 - Los init de Postgres (`api/db/init/01-app-role.sh` y `02-migrator-role.sh`) deben crear `sentinel_app` y `sentinel_migrator`; si se tocan, probarlos con un volumen vacío, no solo con el volumen existente.
 - Los scripts de `scripts/` son de Linux y se validan en CI con `bash -n`. No commitear `.env` ni dumps: `backups/` está ignorado.
 - Las migraciones son solo hacia adelante. Un rollback de código no revierte el esquema; para eso se restaura un backup, con la pérdida de datos posterior.
@@ -118,5 +137,6 @@ docker compose logs -f api
 ## CI
 
 `.github/workflows/tests.yml` corre en cada push a `main`: pytest con Python 3.12,
-tests dentro de la imagen Docker e integración con servicios reales de PostGIS y
-Redis.
+tests dentro de la imagen Docker, integración con servicios reales de PostGIS y
+Redis, y validaciones del cliente web (`scripts/check_web.py`, compose con
+`--profile web` y los dos Caddyfile).

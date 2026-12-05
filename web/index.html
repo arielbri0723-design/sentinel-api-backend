@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Sentinel — Alertas cercanas</title>
+    <meta
+      name="description"
+      content="Sentinel muestra y publica alertas geolocalizadas de tu zona. No es un servicio de emergencia."
+    />
+    <meta name="theme-color" content="#0b3b36" />
+    <meta name="color-scheme" content="light" />
+
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icons/icon-192.png" sizes="192x192" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+
+    <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
+    <link rel="stylesheet" href="/assets/app.css" />
+  </head>
+  <body>
+    <div id="boot" class="boot">
+      <img src="/icons/icon-192.png" alt="" width="64" height="64" />
+      <p>Cargando Sentinel…</p>
+    </div>
+
+    <noscript>
+      <p class="noscript">
+        Sentinel necesita JavaScript para mostrar el mapa y las alertas.
+      </p>
+    </noscript>
+
+    <!-- Autenticación -->
+    <main id="auth-view" class="auth" hidden>
+      <div class="auth-card">
+        <header class="auth-head">
+          <img src="/icons/icon-192.png" alt="" width="56" height="56" />
+          <h1>Sentinel</h1>
+          <p>Alertas geolocalizadas de tu zona.</p>
+        </header>
+
+        <div class="tabs" role="tablist" aria-label="Acceso">
+          <button
+            id="tab-login"
+            class="tab is-active"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            aria-controls="auth-form"
+          >
+            Entrar
+          </button>
+          <button
+            id="tab-register"
+            class="tab"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="auth-form"
+          >
+            Crear cuenta
+          </button>
+        </div>
+
+        <form id="auth-form" novalidate>
+          <label class="field">
+            <span>Email</span>
+            <input
+              id="auth-email"
+              name="email"
+              type="email"
+              inputmode="email"
+              autocomplete="email"
+              required
+            />
+          </label>
+
+          <label class="field">
+            <span>Contraseña</span>
+            <input
+              id="auth-password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              required
+            />
+          </label>
+
+          <p id="password-hint" class="hint" hidden>Mínimo 12 caracteres.</p>
+          <p id="auth-error" class="error" role="alert" hidden></p>
+
+          <button id="auth-submit" class="btn primary block" type="submit">
+            Entrar
+          </button>
+        </form>
+
+        <p class="disclaimer">
+          Sentinel no es un servicio de emergencia. Ante un riesgo inmediato,
+          llamá al 911 o al número local.
+        </p>
+      </div>
+    </main>
+
+    <!-- Aplicación -->
+    <section id="app-view" class="app" hidden>
+      <header class="topbar">
+        <div class="brand">
+          <img src="/icons/icon-192.png" alt="" width="32" height="32" />
+          <span>Sentinel</span>
+        </div>
+        <nav class="topbar-nav">
+          <button id="btn-mine" class="btn ghost" type="button">Mis alertas</button>
+          <button id="btn-logout" class="btn ghost" type="button">Salir</button>
+        </nav>
+      </header>
+
+      <main class="map-wrap">
+        <div id="map" aria-label="Mapa de alertas cercanas"></div>
+
+        <div class="map-actions">
+          <button
+            id="btn-locate"
+            class="btn icon"
+            type="button"
+            title="Centrar en mi ubicación"
+            aria-label="Centrar en mi ubicación"
+          >
+            ◎
+          </button>
+          <button id="btn-create" class="btn primary" type="button">
+            ＋ Alerta
+          </button>
+        </div>
+
+        <p id="loc-hint" class="loc-hint" hidden>
+          Tocá el mapa para elegir el lugar de la alerta.
+        </p>
+      </main>
+
+      <footer class="disclaimer-bar">
+        No es un servicio de emergencia · Ante un riesgo inmediato llamá al 911
+      </footer>
+
+      <aside id="panel" class="panel" hidden aria-live="polite">
+        <header class="panel-head">
+          <h2 id="panel-title"></h2>
+          <button
+            id="panel-close"
+            class="btn icon ghost"
+            type="button"
+            aria-label="Cerrar panel"
+          >
+            ✕
+          </button>
+        </header>
+        <div id="panel-body" class="panel-body"></div>
+      </aside>
+
+      <div id="toast" class="toast" role="status" hidden></div>
+    </section>
+
+    <script src="/vendor/leaflet/leaflet.js"></script>
+    <script type="module" src="/js/app.js"></script>
+  </body>
+</html>

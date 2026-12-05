@@ -113,6 +113,40 @@ jobs:
             exit 1
           fi
 
+  web:
+    name: cliente web (PWA)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      # Sin Node: el cliente no tiene build. Valida manifiesto, iconos,
+      # recursos, CSP y ausencia de eval.
+      - name: Validar la PWA
+        run: python scripts/check_web.py
+
+      - name: Validar compose con el perfil web
+        run: |
+          cp .env.example .env
+          docker compose --profile web config -q
+
+      - name: Validar Caddyfile de desarrollo
+        run: |
+          docker run --rm \
+            -v "$PWD/web/Caddyfile.dev:/etc/caddy/Caddyfile:ro" \
+            caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+
+      - name: Validar Caddyfile de producción
+        run: |
+          docker run --rm \
+            -e DOMAIN=example.com \
+            -e ACME_EMAIL=admin@example.com \
+            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+
   integration:
     name: integración (Postgres + Redis)
     runs-on: ubuntu-latest

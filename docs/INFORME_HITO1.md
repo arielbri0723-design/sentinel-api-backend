@@ -1,11 +1,11 @@
 # Informe del Hito 1 — Sentinel API Backend
 
-**Actualizado:** 4 de diciembre de 2026  
+**Actualizado:** 5 de diciembre de 2026  
 **Repositorio:** https://github.com/arielbri0723-design/sentinel-api-backend  
-**Rama de trabajo:** `feat/despliegue-minimo` (pendiente de PR)  
-**Último commit funcional en `origin/main`:** `4f0dfce feat: cerrar backend con retiro de reportes y retencion (#35)`  
-**Estado general:** Hito 0 cerrado; Hito 1 con Fases 1, 2, 3, 4, 5, 6 y 7 cerradas, más el cierre del backend y el kit de despliegue mínimo.  
-**Cobertura:** Hito 0 completo desde el esqueleto inicial (sección 2.1), Fases 1, 2, 3, 4, 5 y 7 del Hito 1, cierre del backend (sección 13) y preparación del despliegue (sección 14). Los pendientes conocidos están en la sección 7.
+**Rama de trabajo:** `feat/pwa-piloto` (pendiente de PR)  
+**Último commit en `origin/main` antes de este cambio:** `f409603 feat: preparar despliegue minimo con Caddy, backups y runbook (#36)`  
+**Estado general:** Hito 0 cerrado; Hito 1 con Fases 1, 2, 3, 4, 5, 6 y 7 cerradas, más el cierre del backend, el kit de despliegue mínimo y la PWA para el piloto.  
+**Cobertura:** Hito 0 completo desde el esqueleto inicial (sección 2.1), Fases 1, 2, 3, 4, 5 y 7 del Hito 1, cierre del backend (sección 13), preparación del despliegue (sección 14) y PWA del piloto (sección 15). Los pendientes conocidos están en la sección 7.
 
 Este documento resume desde el comienzo hasta hoy: qué se hizo, por qué, qué decisiones quedaron fijadas, qué comandos se ejecutaron, qué incidentes ocurrieron y qué sigue. Está pensado para que pueda entregarse a otro agente sin pérdida de contexto.
 
@@ -25,7 +25,8 @@ Este documento resume desde el comienzo hasta hoy: qué se hizo, por qué, qué 
 | Fase 7 — Endurecimiento acotado | Completada | `345eb61`, `7dcca0e`, `815ebea` | #27, #28, #29 | Verde |
 | Fase 4 — Ciclo de vida y confianza | Completada | `4f37dd9`, `d97074c`, `e97fbab` | #31, #32, #33 | Verde |
 | Cierre del backend — reportes y retención | Completada | `4f0dfce` | #35 | Verde |
-| Despliegue mínimo — Compose, Caddy y backups | Preparado en rama | Pendiente de PR | — | Local verde |
+| Despliegue mínimo — Compose, Caddy y backups | Completada | `f409603` | #36 | Verde |
+| PWA para el piloto — cliente web same-origin | Preparada en rama | Pendiente de PR | — | Local verde |
 
 Resultados de tests al cierre:
 
@@ -373,16 +374,16 @@ Con la línea base limpia, el paso de auditoría dejó de ser informativo: `cont
 
 | Ítem | Valor |
 |---|---|
-| `origin/main` (último commit funcional) | `34c8c35` (cierre documental de la Fase 4) |
+| `origin/main` (último commit funcional) | `f409603` (kit de despliegue mínimo) |
 | `main` local | Sincronizada con `origin/main` |
-| Ramas locales | `main` y `feat/cierre-backend` (pendiente de PR) |
+| Ramas locales | `main` y `feat/pwa-piloto` (pendiente de PR) |
 | Ramas remotas | Solo `main` |
 | Ramas mergeadas eliminadas | `hito-1`, `hito-1-auth`, `hito-1-fase-3`, `chore/rename-sentinel`, `hito-1-cuota-dedupe`, `docs/cierre-hito1`, `fix/rate-limit-ruta-real`, `test/arranque-uvicorn`, `docs/fase5-deps`, `chore/fastapi-starlette-1`, `chore/ruff`, `feat/fase4-detalle`, `feat/fase4-confirmaciones`, `feat/fase4-reportes` |
 | PRs propios | Fases 1, 2, 3 y 4, cuota/deduplicación, documentación, endurecimiento del rate limit, smoke test de arranque, upgrade de FastAPI/starlette y lint con `ruff`, mergeados con CI verde; cierre del backend pendiente de PR |
 | PRs de Dependabot | 7 mergeados (#1 a #7); #21 (uvicorn 0.55.0) y #22 (SQLAlchemy 2.1.9) mergeados; #20 (Python 3.15) cerrado y diferido a Fase 7 |
-| Protección de `main` | PR obligatorio + 3 checks estrictos; force push y borrado bloqueados |
+| Protección de `main` | PR obligatorio + 4 checks estrictos; force push y borrado bloqueados |
 | Seguridad | vulnerability alerts, Dependabot security updates, secret scanning y push protection activos |
-| Servicios Docker | `api`, `postgres`, `redis` y `retention` (perfil `jobs`); apagados al cierre, volúmenes conservados |
+| Servicios Docker | `api`, `postgres` y `redis`; `web` (perfil `web`) para la PWA y `retention` (perfil `jobs`); volúmenes conservados |
 | Base real | `redalerta`, tablas `users`, `alerts`, `alert_confirmations` y `alert_reports` propiedad de `sentinel_migrator` |
 | Base de tests | `sentinel_test`, descartable, con PostGIS |
 | Migración actual | `0007_retirar_reportes (head)` |
@@ -489,7 +490,7 @@ Nunca `docker compose down -v`.
 ### 7.1 Completado el 30 de noviembre y el 2 de diciembre
 
 - PR #11 (cuota y deduplicación) mergeado con squash (`f07a8de`) y CI verde.
-- `main` protegida: PR obligatorio, `pytest`, `integración` e `imagen Docker` estrictos, sin force push ni borrado.
+- `main` protegida: PR obligatorio, `pytest`, `integración`, `imagen Docker` y `cliente web` estrictos, sin force push ni borrado.
 - Vulnerability alerts, Dependabot security updates, secret scanning y push protection activos.
 - 7 PRs de Dependabot mergeados: #1 a #7 (redis 8.2.0 y uvicorn 0.54.0 incluidos).
 - Dependabot #21 (uvicorn 0.55.0) y #22 (SQLAlchemy 2.1.9) mergeados con CI verde; #20 (Python 3.15) cerrado y diferido a Fase 7.
@@ -505,15 +506,18 @@ Nunca `docker compose down -v`.
 - Suite al cierre de la Fase 4: 54 unitarios y 95 de integración; README, `AGENTS.md`, informe y PDF actualizados.
 - Cierre del backend implementado y mergeado en #35 (`4f0dfce`): migración `0007_retirar_reportes`, `DELETE /alerts/{id}/reports` y job de retención con gracia configurable.
 - Suite al cierre del backend: 54 unitarios y 105 de integración; `ruff` limpio y `alembic upgrade head` aplicado en la base real y en `sentinel_test`.
-- Despliegue mínimo preparado en `feat/despliegue-minimo`: override de producción con Caddy/TLS, scripts de backup/restore/deploy y runbook. No se ejecutó en un VPS real.
+- Despliegue mínimo mergeado en #36 (`f409603`): override de producción con Caddy/TLS, scripts de backup/restore/deploy y runbook. No se ejecutó en un VPS real.
+- PWA del piloto preparada en `feat/pwa-piloto`: cliente same-origin sin build, mapa, ciclo completo de alertas, manifest, service worker, CSP y validación estática en CI.
 
 ### 7.2 Pendientes
 
 | Pendiente | Fase |
 |---|---|
 | Evaluar el salto a Python 3.15 (PR #20 cerrado) junto con la matriz de dependencias | Decisión del usuario |
-| App Flutter y SDK | Etapa posterior |
+| App Flutter y SDK | Solo después de validar el piloto |
 | Despliegue real (VPS, dominio, TLS, backups) | Kit listo; falta ejecutarlo en un servidor |
+| Piloto cerrado con 10 a 20 personas durante 2 o 3 semanas | PWA lista; faltan VPS, dominio e invitados |
+| Proveedor de tiles para tráfico real | Antes de crecer más allá del piloto |
 | Moderación automática o panel de administración | Solo con una fase aprobada |
 
 ---
@@ -932,3 +936,109 @@ dominio y DNS, que no están disponibles en este entorno.
 - Un backup diario se genera y un restore devuelve los mismos conteos.
 - Reiniciar el VPS deja los servicios arriba sin pasos manuales.
 - Un deploy desde `main` termina con los servicios sanos y la retención activa.
+
+## 15. PWA para el piloto (5 de diciembre)
+
+### 15.1 Alcance
+
+Antes de invertir en Flutter, hardware o IA se decidió validar el producto con
+usuarios reales mediante una PWA mínima. El objetivo no es una app completa: es
+comprobar si la gente **vuelve a abrir Sentinel** después de la invitación y si
+publica, confirma y reporta alertas de forma útil.
+
+El backend quedó congelado salvo bugs. La PWA se construyó como cliente
+same-origin: Caddy sirve `web/` en la raíz del dominio y hace proxy de `/auth`,
+`/alerts` y `/health` a la API. Así no hace falta CORS ni un segundo dominio.
+
+### 15.2 Artefactos
+
+| Archivo | Función |
+|---|---|
+| `web/index.html` | Estructura de autenticación, mapa, panel lateral y avisos |
+| `web/js/app.js` | Sesión, carga inicial, panel de detalle, creación y acciones |
+| `web/js/api.js` | Cliente HTTP con token Bearer, vencimiento y manejo de 401 |
+| `web/js/map.js` | Leaflet, capas, marcadores, círculos y borrador de alerta |
+| `web/js/config.js` | Centro por defecto, radio, límites y URL de tiles |
+| `web/assets/app.css` | Diseño responsive, panel móvil y contraste accesible |
+| `web/manifest.webmanifest` | Instalación, iconos y color de tema |
+| `web/sw.js` | Cache del shell; API y tiles siempre van a la red |
+| `web/icons/` | Iconos 192, 512, maskable y Apple Touch |
+| `web/vendor/leaflet/` | Leaflet 1.9.4 vendorizado, sin CDN |
+| `web/Caddyfile.dev` | Proxy same-origin para desarrollo en `:8080` |
+| `scripts/check_web.py` | Validación estática sin Node: manifiesto, iconos, recursos y CSP |
+
+La PWA no tiene build ni dependencias de Node: HTML, CSS y JavaScript nativos.
+El token se guarda en `localStorage` con su vencimiento y se limpia ante un 401.
+Todo el contenido dinámico se renderiza con `textContent`, y la CSP no permite
+scripts ni estilos inline.
+
+### 15.3 Bugs encontrados y corregidos
+
+1. **`config.js` no se cargaba.** Existía, pero ningún `<script>` lo importaba y
+   `app.js` leía `window.SENTINEL_CONFIG`. La primera vez que se abría el panel
+   de creación, `centerOf` recibía un controlador nulo y la consola mostraba
+   `Cannot read properties of null (reading 'map')`. Se pasó a módulos ES y se
+   agregaron guardas para que un fallo del mapa no rompa la sesión.
+2. **Los tiles de OSM no cargaban.** La CSP era correcta, pero
+   `Referrer-Policy: no-referrer` hacía que OSM rechazara las peticiones. Se
+   cambió a `strict-origin-when-cross-origin`, que solo comparte el origen.
+3. **La carga inicial esperaba el permiso de ubicación.** En algunos navegadores
+   el diálogo tarda hasta 10 segundos y la pantalla quedaba vacía. Ahora se
+   cargan las alertas del centro del mapa de inmediato y después se refinan con
+   la ubicación real.
+4. **Contraste insuficiente en el botón principal.** El naranja `#ff6b35` daba
+   2.83:1 con texto blanco. Se oscureció a `#c2410c` y se agregó el landmark
+   `main` que faltaba en el login. Lighthouse pasó de 0.94 a 1.00 en
+   accesibilidad.
+
+### 15.4 Verificación
+
+Se levantó el stack completo (`postgres`, `redis`, `api` y `web`) y se probó el
+flujo real en el navegador:
+
+```text
+GET /                                    200, CSP y headers correctos
+GET /manifest.webmanifest                200, application/manifest+json
+GET /sw.js                               200, service worker registrado
+tiles de OpenStreetMap                   200
+registro + login + /auth/me               OK
+crear alerta + /alerts/nearby             OK
+confirmar + retirar confirmación          OK
+reportar (falso) + contador en /alerts/mine  1 reporte, motivo falsa
+extender, cerrar y eliminar               OK
+“Mis alertas” por estado                  OK
+logout y sesión vencida                   vuelve al login
+Lighthouse                                accesibilidad 1.00, buenas prácticas 1.00, SEO 1.00
+scripts/check_web.py                      cliente web OK
+```
+
+Los datos de prueba se borraron al terminar. El volumen local quedó con el
+usuario de diagnóstico que ya existía, sin alertas.
+
+### 15.5 Plan del piloto
+
+- **Alcance:** 10 a 20 personas de una misma comunidad o barrio, por invitación.
+- **Duración:** 2 o 3 semanas.
+- **Métrica principal:** cuántas personas vuelven a abrir la app en al menos dos
+  días distintos. Es la señal más honesta de utilidad.
+- **Métricas secundarias:** alertas publicadas por persona, confirmaciones por
+  alerta, reportes por motivo y alertas cerradas o eliminadas por sus dueños.
+- **Operación:** revisar a diario los logs de Caddy y la API, y la consola del
+  navegador en los primeros usos.
+- **Ética:** dejar claro que Sentinel no es un servicio de emergencia ni
+  reemplaza al 911; prohibir datos personales, acusaciones y vigilantismo. Ante
+  un reporte de doxxing, cortar el piloto y revisar el caso.
+
+### 15.6 Riesgos residuales
+
+- Los tiles estándar de OpenStreetMap no están pensados para tráfico alto. Con
+  el piloto alcanzan; antes de crecer hace falta un proveedor de tiles.
+- El token en `localStorage` es aceptable para el piloto, pero una app con
+  requisitos más altos debería usar cookies `HttpOnly` o un almacenamiento más
+  seguro.
+- La PWA no tiene notificaciones push: la validación mide retorno voluntario,
+  no retención por avisos.
+- Sin moderación automática, los reportes son privados y no ocultan alertas.
+  Agregar moderación requiere una fase aprobada, no un parche.
+- El piloto real sigue bloqueado por VPS, dominio, DNS y correo ACME. La PWA
+  está lista; falta el servidor.

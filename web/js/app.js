@@ -1,0 +1,947 @@
+import * as api from "./api.js";
+import { CONFIG } from "./config.js";
+import {
+  KIND_COLORS,
+  KIND_LABELS,
+  centerOf,
+  clearDraft,
+  createMapController,
+  focusOn,
+  renderAlerts,
+  setDraft,
+  setUserMarker,
+} from "./map.js";
+
+const CFG = CONFIG;
+
+const STATUS_LABELS = {
+  active: "Activa",
+  expired: "Vencida",
+  closed: "Cerrada",
+};
+
+const REPORT_REASONS = [
+  ["falsa", "Información falsa"],
+  ["duplicada", "Duplicada"],
+  ["peligrosa", "Peligrosa"],
+  ["spam", "Spam"],
+  ["otro", "Otro motivo"],
+];
+
+const els = {
+  boot: document.getElementById("boot"),
+  authView: document.getElementById("auth-view"),
+  appView: document.getElementById("app-view"),
+  tabLogin: document.getElementById("tab-login"),
+  tabRegister: document.getElementById("tab-register"),
+  authForm: document.getElementById("auth-form"),
+  authEmail: document.getElementById("auth-email"),
+  authPassword: document.getElementById("auth-password"),
+  passwordHint: document.getElementById("password-hint"),
+  authError: document.getElementById("auth-error"),
+  authSubmit: document.getElementById("auth-submit"),
+  btnMine: document.getElementById("btn-mine"),
+  btnLogout: document.getElementById("btn-logout"),
+  map: document.getElementById("map"),
+  btnLocate: document.getElementById("btn-locate"),
+  btnCreate: document.getElementById("btn-create"),
+  locHint: document.getElementById("loc-hint"),
+  panel: document.getElementById("panel"),
+  panelTitle: document.getElementById("panel-title"),
+  panelClose: document.getElementById("panel-close"),
+  panelBody: document.getElementById("panel-body"),
+  toast: document.getElementById("toast"),
+};
+
+const state = {
+  tab: "login",
+  user: null,
+  controller: null,
+  position: null,
+  alerts: [],
+  mine: [],
+  myIds: new Set(),
+  selectedId: null,
+  panel: null,
+  creating: false,
+  createLocation: null,
+  createMarker: null,
+  createCoordsEl: null,
+  mineFilter: null,
+  toastTimer: null,
+};
+
+// ---------- Utilidades de DOM ----------
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function spinner() {
+  return el("div", "spinner");
+}
+
+function setBusy(button, busy, label) {
+  if (!button) return;
+  if (busy) {
+    if (!button.dataset.label) button.dataset.label = button.textContent;
+    button.disabled = true;
+    if (label) button.textContent = label;
+  } else {
+    button.disabled = false;
+    if (button.dataset.label) {
+      button.textContent = button.dataset.label;
+      delete button.dataset.label;
+    }
+  }
+}
+
+function toast(message, type = "") {
+  els.toast.textContent = message;
+  els.toast.className = `toast ${type}`.trim();
+  els.toast.hidden = false;
+  clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => {
+    els.toast.hidden = true;
+  }, 4200);
+}
+
+function formatDate(iso) {
+  try {
+    return new Intl.DateTimeFormat("es-AR", {
+      dateStyle: "short",
+      timeStyle: "short",
+    }).format(new Date(iso));
+  } catch {
+    return iso;
+  }
+}
+
+function formatRadius(meters) {
+  return meters < 1000 ? `${meters} m` : `${meters / 1000} km`;
+}
+
+function formatDistance(meters) {
+  if (typeof meters !== "number") return "—";
+  return meters < 1000 ? `${Math.round(meters)} m` : `${(meters / 1000).toFixed(1)} km`;
+}
+
+function kindBadge(kind) {
+  const badge = el("span", "badge");
+  const dot = el("span", "dot");
+  dot.style.background = KIND_COLORS[kind] || KIND_COLORS.otro;
+  badge.append(dot, document.createTextNode(KIND_LABELS[kind] || "Otro"));
+  return badge;
+}
+
+function statusBadge(status) {
+  return el("span", `badge status-${status}`, STATUS_LABELS[status] || status);
+}
+
+function detailItem(label, value) {
+  const item = el("li");
+  item.append(el("span", "", label), el("span", "", value));
+  return item;
+}
+
+function messageFor(error) {
+  if (error instanceof api.ApiError) {
+    if (error.status === 429 && error.retryAfter) {
+      return `${error.message} Probá en ${error.retryAfter} s.`;
+    }
+    return error.message;
+  }
+  return "Algo salió mal. Reintentá.";
+}
+
+function handleError(error) {
+  if (error instanceof api.ApiError && error.status === 401) {
+    toast("Tu sesión venció. Volvé a entrar.", "error");
+    logoutLocal();
+    return;
+  }
+  console.error(error);
+  toast(messageFor(error), "error");
+}
+
+// ---------- Autenticación ----------
+
+function setTab(tab) {
+  state.tab = tab;
+  const isLogin = tab === "login";
+  els.tabLogin.classList.toggle("is-active", isLogin);
+  els.tabRegister.classList.toggle("is-active", !isLogin);
+  els.tabLogin.setAttribute("aria-selected", String(isLogin));
+  els.tabRegister.setAttribute("aria-selected", String(!isLogin));
+  els.authSubmit.textContent = isLogin ? "Entrar" : "Crear cuenta";
+  els.authPassword.autocomplete = isLogin ? "current-password" : "new-password";
+  els.passwordHint.hidden = isLogin;
+  hideAuthError();
+}
+
+function showAuthError(message) {
+  els.authError.textContent = message;
+  els.authError.hidden = false;
+}
+
+function hideAuthError() {
+  els.authError.hidden = true;
+  els.authError.textContent = "";
+}
+
+async function onAuthSubmit(event) {
+  event.preventDefault();
+  hideAuthError();
+
+  const email = els.authEmail.value.trim();
+  const password = els.authPassword.value;
+
+  if (!email || !password) {
+    showAuthError("Completá email y contraseña.");
+    return;
+  }
+  if (state.tab === "register" && password.length < 12) {
+    showAuthError("La contraseña debe tener al menos 12 caracteres.");
+    return;
+  }
+
+  const label = state.tab === "login" ? "Entrando…" : "Creando cuenta…";
+  setBusy(els.authSubmit, true, label);
+
+  try {
+    if (state.tab === "register") {
+      await api.register(email, password);
+    }
+    await api.login(email, password);
+    state.user = await api.me();
+    els.authForm.reset();
+    showApp();
+  } catch (error) {
+    if (error instanceof api.ApiError && error.status === 409) {
+      showAuthError("Ese email ya está registrado. Probá entrando.");
+    } else {
+      showAuthError(messageFor(error));
+    }
+  } finally {
+    setBusy(els.authSubmit, false);
+  }
+}
+
+function showAuth() {
+  els.appView.hidden = true;
+  els.authView.hidden = false;
+  els.boot.hidden = true;
+  setPanel(null);
+  setTab("login");
+}
+
+function showApp() {
+  els.authView.hidden = true;
+  els.appView.hidden = false;
+  els.boot.hidden = true;
+
+  if (!state.controller) {
+    try {
+      state.controller = createMapController(els.map);
+      state.controller.map.on("click", onMapClick);
+    } catch (error) {
+      console.error(error);
+      toast("No pudimos cargar el mapa. Recargá la página.", "error");
+    }
+  }
+
+  if (state.controller) {
+    requestAnimationFrame(() => state.controller.map.invalidateSize());
+  }
+  loadInitial();
+}
+
+// ---------- Sesión ----------
+
+function logoutLocal() {
+  api.clearSession();
+  state.user = null;
+  state.position = null;
+  state.alerts = [];
+  state.mine = [];
+  state.myIds = new Set();
+  state.selectedId = null;
+
+  if (state.controller) {
+    state.controller.alertsLayer.clearLayers();
+    state.controller.userLayer.clearLayers();
+    clearDraft(state.controller);
+  }
+  state.createMarker = null;
+
+  setPanel(null);
+  els.authForm.reset();
+  els.appView.hidden = true;
+  els.authView.hidden = false;
+  setTab("login");
+}
+
+async function logout() {
+  try {
+    await api.logout();
+  } catch {
+    // Aunque el servidor falle, la sesión local se borra igual.
+  }
+  logoutLocal();
+}
+
+// ---------- Ubicación y alertas cercanas ----------
+
+function requestLocation({ silent = false } = {}) {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) {
+      if (!silent) {
+        toast("Este dispositivo no permite ubicación. Tocá el mapa.", "info");
+      }
+      resolve(null);
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const lat = position.coords.latitude;
+        const lon = position.coords.longitude;
+        state.position = [lat, lon];
+        if (state.controller) setUserMarker(state.controller, lat, lon);
+        resolve(state.position);
+      },
+      () => {
+        if (!silent) {
+          toast(
+            "No pudimos obtener tu ubicación. Tocá el mapa para elegir un punto.",
+            "info",
+          );
+        }
+        resolve(null);
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+    );
+  });
+}
+
+async function loadNearbyAt(lat, lon, { focus = false, zoom } = {}) {
+  try {
+    state.alerts = await api.nearby(
+      lat,
+      lon,
+      CFG.nearbyRadiusM,
+      CFG.nearbyLimit,
+    );
+    if (state.controller) {
+      renderAlerts(state.controller, state.alerts, (id) => openDetail(id));
+      if (focus) focusOn(state.controller, lat, lon, zoom);
+    }
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+async function refreshNearby() {
+  const [lat, lon] =
+    state.position ||
+    (state.controller ? centerOf(state.controller) : CFG.defaultCenter);
+  await loadNearbyAt(lat, lon);
+}
+
+async function loadMine() {
+  try {
+    state.mine = await api.mine(null, 100, 0);
+    state.myIds = new Set(state.mine.map((alert) => alert.id));
+  } catch (error) {
+    handleError(error);
+  }
+}
+
+async function loadInitial() {
+  // Primero se muestra lo que hay alrededor del centro del mapa: no se espera
+  // al permiso de ubicación, que en algunos navegadores tarda varios segundos.
+  const [lat, lon] = state.controller
+    ? centerOf(state.controller)
+    : CFG.defaultCenter;
+  await Promise.all([loadMine(), loadNearbyAt(lat, lon)]);
+
+  const position = await requestLocation({ silent: true });
+  if (position) {
+    els.locHint.hidden = true;
+    await loadNearbyAt(position[0], position[1], { focus: true, zoom: 15 });
+  } else {
+    els.locHint.hidden = false;
+  }
+}
+
+// ---------- Panel ----------
+
+function setPanel(kind) {
+  state.panel = kind;
+
+  if (!kind) {
+    els.panel.hidden = true;
+    state.creating = false;
+    state.createCoordsEl = null;
+    if (state.controller) clearDraft(state.controller);
+    state.createMarker = null;
+    els.locHint.hidden = true;
+    return;
+  }
+
+  els.panel.hidden = false;
+  els.panelBody.scrollTop = 0;
+
+  if (kind !== "create") {
+    state.creating = false;
+    state.createCoordsEl = null;
+    if (state.controller) clearDraft(state.controller);
+    state.createMarker = null;
+    els.locHint.hidden = true;
+  }
+}
+
+function onMapClick(event) {
+  if (state.panel === "create" && state.creating) {
+    setCreateLocation(event.latlng.lat, event.latlng.lng);
+  }
+}
+
+// ---------- Detalle ----------
+
+async function openDetail(id) {
+  state.selectedId = id;
+  setPanel("detail");
+  els.panelTitle.textContent = "Detalle";
+  els.panelBody.replaceChildren(spinner());
+
+  try {
+    const detail = await api.alertDetail(id);
+    if (state.selectedId !== id) return;
+    renderDetail(detail);
+  } catch (error) {
+    if (state.selectedId !== id) return;
+    handleError(error);
+    setPanel(null);
+  }
+}
+
+function renderDetail(alert) {
+  els.panelTitle.textContent = "Detalle";
+  const body = els.panelBody;
+  body.replaceChildren();
+
+  const meta = el("div", "alert-meta");
+  meta.append(kindBadge(alert.kind), statusBadge(alert.status));
+  body.append(meta);
+
+  body.append(el("p", "alert-description", alert.description));
+
+  const list = el("ul", "detail-list");
+  list.append(detailItem("Radio", formatRadius(alert.radius_m)));
+  list.append(detailItem("Publicada", formatDate(alert.created_at)));
+  list.append(detailItem("Vence", formatDate(alert.expires_at)));
+  list.append(detailItem("Confirmaciones", String(alert.confirmations_count)));
+
+  const nearbyAlert = state.alerts.find((item) => item.id === alert.id);
+  if (nearbyAlert) {
+    list.append(detailItem("Distancia", formatDistance(nearbyAlert.distance_m)));
+  }
+  body.append(list);
+
+  const actions = el("div", "actions");
+  const isMine = state.myIds.has(alert.id);
+
+  if (!isMine && alert.status === "active") {
+    const confirm = el(
+      "button",
+      "btn primary",
+      alert.is_confirmed_by_me ? "Quitar confirmación" : "Confirmar alerta",
+    );
+    confirm.type = "button";
+    confirm.addEventListener("click", () => {
+      runAndRefresh(
+        confirm,
+        async () => {
+          if (alert.is_confirmed_by_me) {
+            await api.unconfirmAlert(alert.id);
+          } else {
+            await api.confirmAlert(alert.id);
+          }
+        },
+        alert.is_confirmed_by_me
+          ? "Confirmación retirada."
+          : "Gracias por confirmar.",
+      );
+    });
+    actions.append(confirm);
+  }
+
+  if (!isMine) {
+    const report = el("button", "btn ghost", "Reportar alerta");
+    report.type = "button";
+    actions.append(buildReportForm(alert, report));
+  }
+
+  if (isMine && alert.status === "active") {
+    const row = el("div", "actions row");
+
+    const extend = el("button", "btn", "Extender 24 h");
+    extend.type = "button";
+    extend.addEventListener("click", () => {
+      const expiresAt = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+      runAndRefresh(
+        extend,
+        () => api.updateAlert(alert.id, { expires_at: expiresAt }),
+        "Vigencia extendida.",
+      );
+    });
+
+    const close = el("button", "btn", "Cerrar alerta");
+    close.type = "button";
+    close.addEventListener("click", () => {
+      runAndRefresh(
+        close,
+        () => api.updateAlert(alert.id, { is_active: false }),
+        "Alerta cerrada.",
+      );
+    });
+
+    row.append(extend, close);
+    actions.append(row);
+  }
+
+  if (isMine) {
+    actions.append(buildDeleteButton(alert));
+  }
+
+  body.append(actions);
+}
+
+function buildReportForm(alert, toggleButton) {
+  const wrapper = el("div");
+  wrapper.hidden = true;
+
+  const form = el("form");
+  form.noValidate = true;
+
+  const reasonField = el("label", "field");
+  reasonField.append(el("span", "", "Motivo"));
+  const reason = el("select");
+  for (const [value, label] of REPORT_REASONS) {
+    const option = el("option", "", label);
+    option.value = value;
+    reason.append(option);
+  }
+  reasonField.append(reason);
+  form.append(reasonField);
+
+  const commentField = el("label", "field");
+  commentField.append(el("span", "", "Comentario (opcional)"));
+  const comment = el("textarea");
+  comment.maxLength = 500;
+  comment.placeholder = "Contanos por qué esta alerta no debería estar.";
+  commentField.append(comment);
+  form.append(commentField);
+
+  const error = el("p", "error");
+  error.hidden = true;
+  form.append(error);
+
+  const submit = el("button", "btn primary block", "Enviar reporte");
+  submit.type = "submit";
+  form.append(submit);
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    error.hidden = true;
+    setBusy(submit, true, "Enviando…");
+    try {
+      await api.reportAlert(alert.id, reason.value, comment.value);
+      wrapper.hidden = true;
+      toggleButton.textContent = "Reporte enviado";
+      toast("Gracias. El reporte es privado para quien publicó.", "ok");
+    } catch (err) {
+      error.textContent = messageFor(err);
+      error.hidden = false;
+    } finally {
+      setBusy(submit, false);
+    }
+  });
+
+  wrapper.append(form);
+  toggleButton.addEventListener("click", () => {
+    wrapper.hidden = !wrapper.hidden;
+    if (!wrapper.hidden) {
+      reason.focus();
+    }
+  });
+
+  const container = el("div");
+  container.append(toggleButton, wrapper);
+  return container;
+}
+
+function buildDeleteButton(alert) {
+  const button = el("button", "btn danger", "Eliminar alerta");
+  button.type = "button";
+  let armed = false;
+
+  button.addEventListener("click", async () => {
+    if (!armed) {
+      armed = true;
+      button.textContent = "¿Eliminar definitivamente?";
+      setTimeout(() => {
+        if (armed) {
+          armed = false;
+          button.textContent = "Eliminar alerta";
+        }
+      }, 4000);
+      return;
+    }
+
+    setBusy(button, true, "Eliminando…");
+    try {
+      await api.deleteAlert(alert.id);
+      state.selectedId = null;
+      setPanel(null);
+      await Promise.all([refreshNearby(), loadMine()]);
+      toast("Alerta eliminada.", "ok");
+    } catch (error) {
+      handleError(error);
+      setBusy(button, false);
+    }
+  });
+
+  return button;
+}
+
+async function runAndRefresh(button, action, successMessage) {
+  setBusy(button, true, "Guardando…");
+  try {
+    await action();
+    if (state.selectedId) {
+      await Promise.all([refreshNearby(), loadMine()]);
+      await openDetail(state.selectedId);
+    }
+    if (successMessage) toast(successMessage, "ok");
+  } catch (error) {
+    handleError(error);
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+// ---------- Crear alerta ----------
+
+function updateCreateCoords() {
+  if (!state.createCoordsEl || !state.createLocation) return;
+  const [lat, lon] = state.createLocation;
+  state.createCoordsEl.textContent = `Punto: ${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+}
+
+function setCreateLocation(lat, lon, { focus = false } = {}) {
+  state.createLocation = [lat, lon];
+
+  if (state.controller) {
+    if (!state.createMarker) {
+      state.createMarker = setDraft(state.controller, lat, lon);
+      state.createMarker.on("dragend", () => {
+        const point = state.createMarker.getLatLng();
+        state.createLocation = [point.lat, point.lng];
+        updateCreateCoords();
+      });
+    } else {
+      state.createMarker.setLatLng([lat, lon]);
+    }
+    if (focus) focusOn(state.controller, lat, lon, 15);
+  }
+
+  updateCreateCoords();
+}
+
+function openCreate() {
+  state.creating = true;
+  const start = state.position
+    ? [...state.position]
+    : state.controller
+      ? centerOf(state.controller)
+      : [...CFG.defaultCenter];
+  state.createLocation = start;
+
+  setPanel("create");
+  els.panelTitle.textContent = "Nueva alerta";
+  els.locHint.hidden = false;
+  els.locHint.textContent = "Tocá el mapa para mover el punto de la alerta.";
+
+  els.panelBody.replaceChildren();
+
+  const note = el(
+    "p",
+    "form-note",
+    "La alerta será visible para las personas cerca del punto elegido. No incluyas datos personales.",
+  );
+
+  const form = el("form");
+  form.noValidate = true;
+
+  const kindField = el("label", "field");
+  kindField.append(el("span", "", "Tipo"));
+  const kind = el("select");
+  for (const [value, label] of Object.entries(KIND_LABELS)) {
+    const option = el("option", "", label);
+    option.value = value;
+    kind.append(option);
+  }
+  kindField.append(kind);
+  form.append(kindField);
+
+  const descriptionField = el("label", "field");
+  descriptionField.append(el("span", "", "Descripción"));
+  const description = el("textarea");
+  description.maxLength = 500;
+  description.placeholder = "Ej.: árbol caído sobre la calle, tránsito cortado.";
+  description.required = true;
+  descriptionField.append(description);
+  form.append(descriptionField);
+
+  const row = el("div", "field-row");
+
+  const radiusField = el("label", "field");
+  radiusField.append(el("span", "", "Radio"));
+  const radius = el("select");
+  for (const meters of [100, 250, 500, 1000, 2000]) {
+    const option = el("option", "", formatRadius(meters));
+    option.value = String(meters);
+    if (meters === 500) option.selected = true;
+    radius.append(option);
+  }
+  radiusField.append(radius);
+  row.append(radiusField);
+
+  const durationField = el("label", "field");
+  durationField.append(el("span", "", "Vigencia"));
+  const duration = el("select");
+  for (const hours of [6, 12, 24, 48, 72]) {
+    const option = el("option", "", `${hours} h`);
+    option.value = String(hours);
+    if (hours === 24) option.selected = true;
+    duration.append(option);
+  }
+  durationField.append(duration);
+  row.append(durationField);
+
+  form.append(row);
+
+  const coords = el("p", "coords");
+  state.createCoordsEl = coords;
+  form.append(coords);
+
+  const locate = el("button", "btn block", "Usar mi ubicación");
+  locate.type = "button";
+  locate.addEventListener("click", async () => {
+    setBusy(locate, true, "Buscando…");
+    const position = await requestLocation({ silent: false });
+    setBusy(locate, false);
+    if (position) {
+      setCreateLocation(position[0], position[1], { focus: true });
+    }
+  });
+  form.append(locate);
+
+  const error = el("p", "error");
+  error.hidden = true;
+  form.append(error);
+
+  const submit = el("button", "btn primary block", "Publicar alerta");
+  submit.type = "submit";
+  form.append(submit);
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    error.hidden = true;
+
+    const text = description.value.trim();
+    if (text.length < 5) {
+      error.textContent = "La descripción debe tener al menos 5 caracteres.";
+      error.hidden = false;
+      description.focus();
+      return;
+    }
+    if (!state.createLocation) {
+      error.textContent = "Elegí un punto en el mapa.";
+      error.hidden = false;
+      return;
+    }
+
+    const payload = {
+      kind: kind.value,
+      description: text,
+      latitude: state.createLocation[0],
+      longitude: state.createLocation[1],
+      radius_m: Number(radius.value),
+      expires_at: new Date(
+        Date.now() + Number(duration.value) * 3600 * 1000,
+      ).toISOString(),
+    };
+
+    setBusy(submit, true, "Publicando…");
+    try {
+      const created = await api.createAlert(payload);
+      setPanel(null);
+      await Promise.all([refreshNearby(), loadMine()]);
+      toast("Alerta publicada.", "ok");
+      if (created?.id) openDetail(created.id);
+    } catch (err) {
+      error.textContent = messageFor(err);
+      error.hidden = false;
+      setBusy(submit, false);
+    }
+  });
+
+  els.panelBody.append(note, form);
+
+  if (state.controller) {
+    state.createMarker = null;
+    setCreateLocation(start[0], start[1], { focus: true });
+  }
+  updateCreateCoords();
+}
+
+// ---------- Mis alertas ----------
+
+async function openMine() {
+  setPanel("mine");
+  els.panelTitle.textContent = "Mis alertas";
+  els.panelBody.replaceChildren(spinner());
+  await loadMine();
+  renderMine();
+}
+
+function renderMine() {
+  const body = els.panelBody;
+  body.replaceChildren();
+
+  const filters = el("div", "filter-tabs");
+  const options = [
+    [null, "Todas"],
+    ["active", "Activas"],
+    ["expired", "Vencidas"],
+    ["closed", "Cerradas"],
+  ];
+
+  for (const [value, label] of options) {
+    const button = el(
+      "button",
+      `tab ${state.mineFilter === value ? "is-active" : ""}`,
+      label,
+    );
+    button.type = "button";
+    button.addEventListener("click", () => {
+      state.mineFilter = value;
+      renderMine();
+    });
+    filters.append(button);
+  }
+  body.append(filters);
+
+  const filtered = state.mine.filter(
+    (alert) => !state.mineFilter || alert.status === state.mineFilter,
+  );
+
+  if (!filtered.length) {
+    body.append(
+      el(
+        "p",
+        "empty",
+        state.mineFilter
+          ? "No hay alertas en este estado."
+          : "Todavía no publicaste alertas.",
+      ),
+    );
+    return;
+  }
+
+  const list = el("ul", "alert-list");
+  for (const alert of filtered) {
+    const item = el("li");
+    const button = el("button", "alert-item");
+    button.type = "button";
+
+    const top = el("div", "item-top");
+    top.append(kindBadge(alert.kind), statusBadge(alert.status));
+    button.append(top);
+    button.append(el("p", "item-desc", alert.description));
+
+    const sub = el("p", "item-sub");
+    sub.textContent = `${alert.confirmations_count} confirmaciones · ${alert.reports_count} reportes · vence ${formatDate(alert.expires_at)}`;
+    button.append(sub);
+
+    button.addEventListener("click", () => openDetail(alert.id));
+    item.append(button);
+    list.append(item);
+  }
+  body.append(list);
+}
+
+// ---------- Eventos ----------
+
+function wire() {
+  els.tabLogin.addEventListener("click", () => setTab("login"));
+  els.tabRegister.addEventListener("click", () => setTab("register"));
+  els.authForm.addEventListener("submit", onAuthSubmit);
+
+  els.btnMine.addEventListener("click", openMine);
+  els.btnLogout.addEventListener("click", logout);
+  els.btnCreate.addEventListener("click", openCreate);
+  els.panelClose.addEventListener("click", () => setPanel(null));
+
+  els.btnLocate.addEventListener("click", async () => {
+    setBusy(els.btnLocate, true);
+    const position = await requestLocation({ silent: false });
+    setBusy(els.btnLocate, false);
+    if (position) {
+      focusOn(state.controller, position[0], position[1], 16);
+      els.locHint.hidden = true;
+      await loadNearbyAt(position[0], position[1]);
+    }
+  });
+
+  window.addEventListener("online", () => toast("Conexión restablecida.", "info"));
+  window.addEventListener("offline", () =>
+    toast("Sin conexión. Las acciones no se guardarán.", "error"),
+  );
+}
+
+function registerServiceWorker() {
+  if (!("serviceWorker" in navigator)) return;
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {
+      // Sin service worker la app sigue funcionando en línea.
+    });
+  });
+}
+
+async function init() {
+  wire();
+  registerServiceWorker();
+
+  try {
+    if (api.hasSession()) {
+      state.user = await api.me();
+      showApp();
+    } else {
+      showAuth();
+    }
+  } catch {
+    api.clearSession();
+    showAuth();
+  } finally {
+    els.boot.hidden = true;
+  }
+}
+
+init();

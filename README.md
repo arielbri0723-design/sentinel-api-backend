@@ -4,7 +4,7 @@
 
 Backend de una red de alerta para conductores, en desarrollo.
 El Hito 1 deja lista la base técnica y las funciones principales: API, base de datos geoespacial, autenticación con sesiones y alertas geolocalizadas con consulta por cercanía.
-Todavía no incluye la app móvil.
+Incluye además una PWA mínima para validar el producto con un piloto cerrado; la app móvil en Flutter todavía no existe.
 
 ## Estado del proyecto
 
@@ -17,7 +17,8 @@ Todavía no incluye la app móvil.
 - **Fase 4 (completada):** ciclo de vida y confianza de alertas: detalle, historial propio, `PATCH` para extender o cerrar, confirmaciones idempotentes y reportes privados con desglose. Detalle en `docs/FASE4.md`.
 - **Cierre del backend (completado):** retiro de reportes propios y job de retención de alertas vencidas, con documentación y suite al día. Detalle en `docs/CIERRE_BACKEND.md`.
 - **Despliegue mínimo (preparado):** Compose de producción con Caddy y TLS, scripts de backup/restore/deploy y runbook para un VPS. Falta ejecutarlo en un servidor real. Detalle en `docs/DESPLIEGUE.md`.
-- **CI:** `main` protegida con PR obligatorio y 3 checks estrictos (`pytest`, `integración`, `imagen Docker`); el job de tests corre `ruff` y `pip-audit` como pasos bloqueantes.
+- **Cliente web / PWA (listo para el piloto):** mapa, registro, login, creación de alertas, confirmaciones, reportes, “Mis alertas” y cierre o borrado. Es same-origin, sin build ni Node: Caddy sirve `web/` y hace proxy de la API. Falta probarlo con 10 a 20 personas en un VPS. Detalle en `docs/DESPLIEGUE.md`.
+- **CI:** `main` protegida con PR obligatorio y 4 checks estrictos (`pytest`, `integración`, `imagen Docker` y `cliente web`); los jobs corren `ruff`, `pip-audit` y las validaciones de la PWA como pasos bloqueantes.
 
 ## Tecnologías
 
@@ -28,6 +29,7 @@ Todavía no incluye la app móvil.
 - Argon2id (`pwdlib`) · email-validator
 - Docker y Docker Compose
 - Pytest 9.2 · httpx2 2.17 · Ruff 0.17
+- PWA sin build: HTML, CSS y JavaScript nativos · Leaflet 1.9.4 vendorizado
 
 ## Estructura
 
@@ -97,8 +99,29 @@ sentinel-api-backend/
 │   ├── pytest.ini
 │   └── requirements.txt
 ├── docs/
+│   ├── CIERRE_BACKEND.md     # cierre del backend y retención
+│   ├── DESPLIEGUE.md         # runbook del VPS y del piloto
 │   ├── FASE4.md              # bitácora de la fase 4
-│   └── INFORME_HITO1.md      # informe completo del hito
+│   ├── INFORME_HITO1.md      # informe completo del hito
+│   └── INFORME_HITO1.pdf     # versión imprimible
+├── deploy/
+│   ├── Caddyfile             # TLS, CSP, estáticos de la PWA y proxy de la API
+│   ├── docker-compose.prod.yml
+│   └── .env.prod.example
+├── scripts/
+│   ├── backup.sh
+│   ├── check_web.py          # validación estática de la PWA (sin Node)
+│   ├── deploy.sh
+│   └── restore.sh
+├── web/                      # PWA servida por Caddy en el mismo origen
+│   ├── assets/app.css
+│   ├── icons/
+│   ├── js/{app,api,config,map}.js
+│   ├── vendor/leaflet/
+│   ├── Caddyfile.dev         # proxy same-origin para desarrollo
+│   ├── index.html
+│   ├── manifest.webmanifest
+│   └── sw.js
 ├── .env.example
 ├── .gitignore
 ├── docker-compose.yml
@@ -118,6 +141,14 @@ Requisito: Docker Desktop **iniciado** (si no, `docker compose` falla con `canno
 
 ```bash
 docker compose up --build
+```
+
+4. Para usar la PWA en desarrollo, levantá también el perfil `web` y abrí
+   <http://127.0.0.1:8080>. Caddy sirve `web/` y hace proxy de `/auth`, `/alerts`
+   y `/health` a la API, así que no hace falta CORS:
+
+```bash
+docker compose --profile web up -d --build
 ```
 
 ## Comandos útiles
@@ -165,6 +196,7 @@ Todos se exponen solo en `127.0.0.1` (tu computadora).
 | Servicio | Puerto |
 |---|---|
 | API | 8000 |
+| PWA (opcional: `docker compose --profile web up -d`) | 8080 |
 | PostgreSQL + PostGIS | 5432 |
 | pgAdmin (opcional: `docker compose --profile tools up`) | 5050 |
 | Job de retención (opcional: `docker compose --profile jobs up -d retention`) | sin puerto |
@@ -248,7 +280,15 @@ El comando `docker compose run --rm api python -m pytest -m integration` **no** 
 
 Uno de los tests fuerza `search_path=pg_catalog` para que `postgis_version()` no se resuelva y verifica que `check_postgis()` devuelva `false`. Es el test que impide que se repita el falso verde de `/ready`: con la implementación vieja (`pg_available_extensions`) falla.
 
-En cada push a `main` y en cada pull request, GitHub Actions corre tres jobs en paralelo: los tests unitarios con Python 3.12, los tests dentro de la imagen Docker construida, y los de integración contra servicios reales de PostGIS y Redis. El job de integración crea los roles, la base `sentinel_test` y aplica las migraciones antes de correr los tests. El job de imagen también valida el compose base, el compose de producción, el Caddyfile, la sintaxis de los scripts y el init de Postgres en un volumen limpio. El estado se ve en el badge de arriba.
+En cada push a `main` y en cada pull request, GitHub Actions corre cuatro jobs en paralelo: los tests unitarios con Python 3.12, los tests dentro de la imagen Docker construida, los de integración contra servicios reales de PostGIS y Redis, y las validaciones del cliente web. El job de integración crea los roles, la base `sentinel_test` y aplica las migraciones antes de correr los tests. El job de imagen también valida el compose base, el compose de producción, el Caddyfile, la sintaxis de los scripts y el init de Postgres en un volumen limpio. El job `cliente web` corre `scripts/check_web.py` y valida los Caddyfile de desarrollo y producción. El estado se ve en el badge de arriba.
+
+La PWA se puede validar sin Node ni navegador:
+
+```bash
+python scripts/check_web.py
+```
+
+Comprueba el manifiesto, los iconos PNG, los recursos referenciados por el HTML y el service worker, que no haya scripts ni estilos inline incompatibles con la CSP y que los tiles de OpenStreetMap estén permitidos con el `Referer` correcto.
 
 ## Despliegue
 
@@ -262,6 +302,7 @@ chmod 600 .env
 ```
 
 - `deploy/docker-compose.prod.yml` agrega Caddy y los ajustes de producción.
+- Caddy sirve la PWA en la raíz del dominio y hace proxy de `/auth`, `/alerts` y `/health` a la API, todo en el mismo origen.
 - `scripts/backup.sh` genera un dump verificable; `scripts/restore.sh` lo prueba en una base descartable.
 - `scripts/deploy.sh` hace backup previo, aplica migraciones y espera los healthchecks.
 - `/ready` queda bloqueado desde internet; el monitoreo externo usa `/health`.
