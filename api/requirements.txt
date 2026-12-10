@@ -9,7 +9,7 @@ redis==8.2.0
 pydantic-settings==2.16.4
 pwdlib[argon2]==0.4.2
 email-validator==2.4.0
-sqlalchemy==2.1.9
+sqlalchemy==2.1.10
 geoalchemy2==0.21.0
 alembic==1.20.1
 pytest==9.2.0
