@@ -1,4 +1,4 @@
-fastapi==0.165.0
+fastapi==0.165.2
 starlette==1.10.0
 # FastAPI 0.165 usa la telemetría nativa de OpenTelemetry; la 1.46 cambió
 # get_logger() y rompe cada request. Se fija la última versión compatible.
