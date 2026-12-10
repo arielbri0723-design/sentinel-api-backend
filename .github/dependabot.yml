@@ -4,6 +4,13 @@ updates:
     directory: /api
     schedule:
       interval: weekly
+    ignore:
+      # FastAPI 0.165 rompe con OpenTelemetry 1.46 (cambió get_logger() y
+      # falla cada request). Dependabot no lee los comentarios de
+      # requirements.txt, así que el pin se protege acá. Se sube junto con
+      # FastAPI cuando la versión fijada lo soporte.
+      - dependency-name: "opentelemetry-api"
+        versions: [">= 1.46"]
 
   - package-ecosystem: github-actions
     directory: /
