@@ -117,6 +117,10 @@
       <main class="map-wrap">
         <div id="map" aria-label="Mapa de alertas cercanas"></div>
 
+        <button id="btn-search-area" class="btn search-area" type="button" hidden>
+          Buscar en esta zona
+        </button>
+
         <div class="map-actions">
           <button
             id="btn-locate"
@@ -127,6 +131,7 @@
           >
             ◎
           </button>
+          <button id="btn-list" class="btn" type="button">Lista</button>
           <button id="btn-create" class="btn primary" type="button">
             ＋ Alerta
           </button>
@@ -160,6 +165,6 @@
     </section>
 
     <script src="/vendor/leaflet/leaflet.js"></script>
-    <script type="module" src="/js/app.js"></script>
+    <script type="module" src="/js/app.js?v=3"></script>
   </body>
 </html>

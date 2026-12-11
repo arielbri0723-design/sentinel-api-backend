@@ -1,5 +1,5 @@
-import * as api from "./api.js";
-import { CONFIG } from "./config.js";
+import * as api from "./api.js?v=3";
+import { CONFIG } from "./config.js?v=3";
 import {
   KIND_COLORS,
   KIND_LABELS,
@@ -10,7 +10,7 @@ import {
   renderAlerts,
   setDraft,
   setUserMarker,
-} from "./map.js";
+} from "./map.js?v=3";
 
 const CFG = CONFIG;
 
@@ -44,7 +44,9 @@ const els = {
   btnLogout: document.getElementById("btn-logout"),
   map: document.getElementById("map"),
   btnLocate: document.getElementById("btn-locate"),
+  btnList: document.getElementById("btn-list"),
   btnCreate: document.getElementById("btn-create"),
+  btnSearchArea: document.getElementById("btn-search-area"),
   locHint: document.getElementById("loc-hint"),
   panel: document.getElementById("panel"),
   panelTitle: document.getElementById("panel-title"),
@@ -61,6 +63,7 @@ const state = {
   alerts: [],
   mine: [],
   myIds: new Set(),
+  confirmedIds: new Set(),
   selectedId: null,
   panel: null,
   creating: false,
@@ -247,6 +250,11 @@ function showApp() {
     try {
       state.controller = createMapController(els.map);
       state.controller.map.on("click", onMapClick);
+      // Al arrastrar el mapa aparece el botón para cargar las alertas de la zona
+      // visible, aunque el usuario esté lejos.
+      state.controller.map.on("dragend", () => {
+        els.btnSearchArea.hidden = false;
+      });
     } catch (error) {
       console.error(error);
       toast("No pudimos cargar el mapa. Recargá la página.", "error");
@@ -268,6 +276,7 @@ function logoutLocal() {
   state.alerts = [];
   state.mine = [];
   state.myIds = new Set();
+  state.confirmedIds = new Set();
   state.selectedId = null;
 
   if (state.controller) {
@@ -335,6 +344,12 @@ async function loadNearbyAt(lat, lon, { focus = false, zoom } = {}) {
       CFG.nearbyRadiusM,
       CFG.nearbyLimit,
     );
+    if (els.btnList) {
+      els.btnList.textContent = state.alerts.length
+        ? `Lista (${state.alerts.length})`
+        : "Lista";
+    }
+    if (state.panel === "list") renderList();
     if (state.controller) {
       renderAlerts(state.controller, state.alerts, (id) => openDetail(id));
       if (focus) focusOn(state.controller, lat, lon, zoom);
@@ -345,9 +360,11 @@ async function loadNearbyAt(lat, lon, { focus = false, zoom } = {}) {
 }
 
 async function refreshNearby() {
-  const [lat, lon] =
-    state.position ||
-    (state.controller ? centerOf(state.controller) : CFG.defaultCenter);
+  // Se recarga la zona que el usuario está mirando, no su ubicación real:
+  // así puede revisar otra ciudad después de mover el mapa.
+  const [lat, lon] = state.controller
+    ? centerOf(state.controller)
+    : CFG.defaultCenter;
   await loadNearbyAt(lat, lon);
 }
 
@@ -421,12 +438,106 @@ async function openDetail(id) {
   try {
     const detail = await api.alertDetail(id);
     if (state.selectedId !== id) return;
+    if (detail.is_confirmed_by_me) {
+      state.confirmedIds.add(id);
+    } else {
+      state.confirmedIds.delete(id);
+    }
     renderDetail(detail);
   } catch (error) {
     if (state.selectedId !== id) return;
     handleError(error);
     setPanel(null);
   }
+}
+
+// ---------- Lista de alertas cercanas ----------
+
+function openList() {
+  state.selectedId = null;
+  setPanel("list");
+  renderList();
+}
+
+function renderList() {
+  els.panelTitle.textContent = "Alertas cercanas";
+  const body = els.panelBody;
+  body.replaceChildren();
+
+  const alerts = state.alerts || [];
+  if (!alerts.length) {
+    body.append(
+      el(
+        "p",
+        "form-note",
+        "No hay alertas cerca. Mové el mapa y tocá «Buscar en esta zona».",
+      ),
+    );
+    return;
+  }
+
+  const ul = el("ul", "nearby-list");
+  for (const alert of alerts) {
+    const mine = state.myIds.has(alert.id);
+    const li = el("li", "nearby-item");
+
+    const main = el("div", "nearby-main");
+    main.tabIndex = 0;
+    main.setAttribute("role", "button");
+    main.setAttribute("aria-label", `Ver detalle de ${alert.description}`);
+    main.append(kindBadge(alert.kind));
+
+    main.append(el("p", "nearby-desc", alert.description));
+
+    const confirmaciones =
+      alert.confirmations_count === 1
+        ? "1 confirmación"
+        : `${alert.confirmations_count} confirmaciones`;
+    main.append(
+      el(
+        "p",
+        "nearby-meta",
+        `${formatDistance(alert.distance_m)} · ${confirmaciones}${mine ? " · tuya" : ""}`,
+      ),
+    );
+
+    const open = () => openDetail(alert.id);
+    main.addEventListener("click", open);
+    main.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        open();
+      }
+    });
+    li.append(main);
+
+    if (!mine) {
+      if (state.confirmedIds.has(alert.id)) {
+        li.append(el("span", "nearby-done", "✓ Confirmada"));
+      } else {
+        const confirm = el("button", "btn", "Confirmar");
+        confirm.type = "button";
+        confirm.addEventListener("click", async (event) => {
+          event.stopPropagation();
+          setBusy(confirm, true, "…");
+          try {
+            await api.confirmAlert(alert.id);
+            state.confirmedIds.add(alert.id);
+            toast("Gracias por confirmar.", "ok");
+            await refreshNearby();
+          } catch (error) {
+            setBusy(confirm, false);
+            handleError(error);
+          }
+        });
+        li.append(confirm);
+      }
+    }
+
+    ul.append(li);
+  }
+
+  body.append(ul);
 }
 
 function renderDetail(alert) {
@@ -897,10 +1008,12 @@ function wire() {
   els.btnMine.addEventListener("click", openMine);
   els.btnLogout.addEventListener("click", logout);
   els.btnCreate.addEventListener("click", openCreate);
+  els.btnList.addEventListener("click", openList);
   els.panelClose.addEventListener("click", () => setPanel(null));
 
   els.btnLocate.addEventListener("click", async () => {
     setBusy(els.btnLocate, true);
+    els.btnSearchArea.hidden = true;
     const position = await requestLocation({ silent: false });
     setBusy(els.btnLocate, false);
     if (position) {
@@ -908,6 +1021,15 @@ function wire() {
       els.locHint.hidden = true;
       await loadNearbyAt(position[0], position[1]);
     }
+  });
+
+  els.btnSearchArea.addEventListener("click", async () => {
+    if (!state.controller) return;
+    const [lat, lon] = centerOf(state.controller);
+    els.btnSearchArea.hidden = true;
+    setBusy(els.btnSearchArea, true, "Buscando.");
+    await loadNearbyAt(lat, lon);
+    setBusy(els.btnSearchArea, false);
   });
 
   window.addEventListener("online", () => toast("Conexión restablecida.", "info"));

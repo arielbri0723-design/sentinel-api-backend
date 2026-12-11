@@ -1,6 +1,6 @@
 // Envoltorio de Leaflet. Mantiene tres capas: alertas, ubicación y borrador.
 
-import { CONFIG } from "./config.js";
+import { CONFIG } from "./config.js?v=3";
 
 export const KIND_COLORS = Object.freeze({
   accidente: "#d9480f",

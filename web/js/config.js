@@ -4,7 +4,8 @@
 // agregá CORS en el backend.
 export const CONFIG = Object.freeze({
   apiBase: "",
-  defaultCenter: [-34.6037, -58.3816],
+  // Piloto: sin permiso de ubicación, el mapa abre en Limpio y no en Buenos Aires.
+  defaultCenter: [-25.1729, -57.4778],
   defaultZoom: 13,
   nearbyRadiusM: 5000,
   nearbyLimit: 100,
