@@ -135,6 +135,10 @@ services:
       postgres:
         condition: service_healthy
     command: ["python", "-m", "app.jobs.retention", "--loop"]
+    # La imagen trae un HEALTHCHECK que consulta /health de la API; este job no
+    # levanta la API, así que sin esto el contenedor queda "unhealthy" siempre.
+    healthcheck:
+      disable: true
     restart: unless-stopped
 
   # Herramienta de desarrollo: no se levanta salvo que lo pidas
