@@ -10,6 +10,7 @@ import json
 import logging
 import math
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from pywebpush import WebPushException, webpush
@@ -137,16 +138,22 @@ def _es_de_la_zona(
 
 def _suscripciones_de_todos(
     session: Session,
+    usuario_ids: Collection[uuid.UUID] | None = None,
 ) -> list[tuple[uuid.UUID, str, str, str, float | None, float | None]]:
-    """Lee todas las suscripciones fijando el contexto RLS de cada dueño.
+    """Lee las suscripciones fijando el contexto RLS de cada dueño.
 
     Son pocas filas en el piloto. Si la base crece, esto debería pasar a un
     proceso con un rol de solo lectura que pueda ver la tabla completa.
+    `usuario_ids` acota la lectura; los tests lo usan para no tocar cuentas
+    reales que compartan la base.
     """
     filas: list[
         tuple[uuid.UUID, str, str, str, float | None, float | None]
     ] = []
-    usuarios = session.execute(select(User.id)).scalars().all()
+    consulta = select(User.id)
+    if usuario_ids is not None:
+        consulta = consulta.where(User.id.in_(usuario_ids))
+    usuarios = session.execute(consulta).scalars().all()
     for usuario_id in usuarios:
         session.execute(
             select(
@@ -231,13 +238,16 @@ def _borrar_expiradas(
         )
 
 
-def enviar_aviso(aviso: Aviso) -> int:
+def enviar_aviso(
+    aviso: Aviso,
+    usuario_ids: Collection[uuid.UUID] | None = None,
+) -> int:
     """Manda una alerta a los dispositivos de la zona; devuelve enviados."""
     if not configurado():
         return 0
 
     with SessionLocal() as session:
-        filas = _suscripciones_de_todos(session)
+        filas = _suscripciones_de_todos(session, usuario_ids)
 
     payload = {
         "title": f"{ETIQUETAS.get(aviso.kind, 'Alerta')} en tu zona",

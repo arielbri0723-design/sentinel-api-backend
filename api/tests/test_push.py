@@ -137,7 +137,16 @@ def test_repetir_el_alta_actualiza_sin_duplicar(cliente):
 
     # Una sincronización sin coordenadas (por ejemplo al abrir la app sin
     # permiso de ubicación) no debe borrar la zona ya conocida.
-    assert _suscribir(cliente, cabecera, endpoint).status_code == 204
+    assert (
+        _suscribir(
+            cliente,
+            cabecera,
+            endpoint,
+            latitude=None,
+            longitude=None,
+        ).status_code
+        == 204
+    )
     with _con_contexto(usuario_id) as session:
         fila = session.execute(select(PushSubscription)).scalar_one()
         assert fila.latitude == pytest.approx(-25.20)
@@ -148,8 +157,8 @@ def test_enviar_aviso_solo_a_los_dispositivos_de_la_zona(
     monkeypatch,
 ):
     dueno_id, _ = _crear_usuario(cliente)
-    _, cabecera_vecino = _crear_usuario(cliente)
-    _, cabecera_lejos = _crear_usuario(cliente)
+    vecino_id, cabecera_vecino = _crear_usuario(cliente)
+    lejos_id, cabecera_lejos = _crear_usuario(cliente)
 
     endpoint_vecino = f"https://fcm.googleapis.com/fcm/send/{uuid.uuid4().hex}"
     endpoint_lejos = f"https://fcm.googleapis.com/fcm/send/{uuid.uuid4().hex}"
@@ -184,7 +193,10 @@ def test_enviar_aviso_solo_a_los_dispositivos_de_la_zona(
             description="Árbol caído sobre la ruta",
             latitude=LATITUD,
             longitude=LONGITUD,
-        )
+        ),
+        # Acota el envío a las cuentas del test: la base local es la del
+        # piloto y puede tener suscripciones reales.
+        usuario_ids=[dueno_id, vecino_id, lejos_id],
     )
 
     assert total == 1
