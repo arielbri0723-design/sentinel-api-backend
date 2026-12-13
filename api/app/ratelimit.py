@@ -158,8 +158,12 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
     LIMITS: ClassVar[dict[str, tuple[int, int]]] = {
         "/ready": (30, 60),
-        "/auth/login": (5, 900),
-        "/auth/register": (5, 900),
+        # El piloto se difundió por un noticiero y muchas personas llegan
+        # desde redes móviles que comparten IP (CGNAT). Con 5 cada 15 min
+        # quedaban bloqueadas de a grupos; el lockout por cuenta sigue
+        # protegiendo contra fuerza bruta.
+        "/auth/login": (60, 900),
+        "/auth/register": (60, 900),
         "/push/test": (5, 60),
     }
     DEFAULT: ClassVar[tuple[int, int]] = (120, 60)
