@@ -40,7 +40,8 @@ está en desarrollo; ya incluye autenticación y alertas geolocalizadas, pero no
   nativos, Leaflet vendorizado, sin build ni Node. Caddy sirve la PWA en la raíz
   del mismo origen y hace proxy de `/auth`, `/alerts` y `/health`, así que no
   hace falta CORS. Cubre registro, login, mapa, crear, confirmar, reportar,
-  “Mis alertas”, extender, cerrar, eliminar y logout. Validado con Lighthouse
+  compartir por WhatsApp con enlace directo, “Mis alertas”, extender, cerrar,
+  eliminar y logout. Validado con Lighthouse
   (accesibilidad y buenas prácticas 100) y un flujo real de punta a punta.
 - Detalle completo y prompt de traspaso: `docs/INFORME_HITO1.md`.
 
@@ -113,6 +114,7 @@ docker compose logs -f api
 - Producción usa `deploy/docker-compose.prod.yml` como override del compose base; no duplicar servicios en un compose nuevo. Caddy es el único punto de entrada público y `/ready` queda bloqueado desde internet.
 - La PWA es un cliente estático sin build: no agregar Node, bundlers ni frameworks. `web/js/app.js` importa `config.js` y `map.js` como módulos ES; `config.js` se carga por import, no por `<script>` global.
 - La PWA comparte origen con la API a propósito: la API no tiene CORS. Si algún día se separan los dominios, hay que agregar CORS en el backend y actualizar `apiBase` en `web/js/config.js`.
+- Cada alerta se comparte como `/a/<uuid>`. Caddy hace `try_files` a `index.html`, el service worker usa el shell como respaldo de navegación y la app valida el UUID antes de abrir el detalle. Al cerrar el detalle la URL vuelve a `/`; no agregar rutas nuevas sin actualizar `@revalidate` en los Caddyfile.
 - La CSP es estricta: no hay scripts ni estilos inline, y todo se renderiza con `textContent`. `scripts/check_web.py` falla si aparece `eval`, `new Function` o un recurso local inexistente.
 - Los tiles de OpenStreetMap exigen un `Referer` válido: mantener `Referrer-Policy "strict-origin-when-cross-origin"`. Los tiles estándar son solo para el piloto; con tráfico real hace falta un proveedor de tiles.
 - El token se guarda en `localStorage` con su vencimiento y se limpia al recibir 401. Es aceptable para el piloto; una app con requisitos más altos debería migrar a cookies `HttpOnly` o un almacenamiento más seguro.

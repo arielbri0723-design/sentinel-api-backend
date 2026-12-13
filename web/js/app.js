@@ -1,5 +1,5 @@
-import * as api from "./api.js?v=3";
-import { CONFIG } from "./config.js?v=3";
+import * as api from "./api.js?v=4";
+import { CONFIG } from "./config.js?v=4";
 import {
   KIND_COLORS,
   KIND_LABELS,
@@ -10,7 +10,7 @@ import {
   renderAlerts,
   setDraft,
   setUserMarker,
-} from "./map.js?v=3";
+} from "./map.js?v=4";
 
 const CFG = CONFIG;
 
@@ -64,6 +64,7 @@ const state = {
   mine: [],
   myIds: new Set(),
   confirmedIds: new Set(),
+  pendingAlertId: null,
   selectedId: null,
   panel: null,
   creating: false,
@@ -130,6 +131,50 @@ function formatRadius(meters) {
 function formatDistance(meters) {
   if (typeof meters !== "number") return "—";
   return meters < 1000 ? `${Math.round(meters)} m` : `${(meters / 1000).toFixed(1)} km`;
+}
+
+// ---------- Enlaces directos y compartir ----------
+
+// Cada alerta se comparte como /a/<id>: Caddy devuelve el shell y la app abre
+// ese detalle. Solo se aceptan UUID para no interpretar cualquier ruta.
+function deepLinkAlertId() {
+  const match = location.pathname.match(
+    /^\/a\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i,
+  );
+  return match ? match[1] : null;
+}
+
+function alertShareUrl(id) {
+  return `${location.origin}/a/${encodeURIComponent(id)}`;
+}
+
+async function shareAlert(alert) {
+  const url = alertShareUrl(alert.id);
+  const kind = KIND_LABELS[alert.kind] || "Alerta";
+  const text = `${kind} cerca de acá: ${alert.description}`;
+
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: "Sentinel", text, url });
+      return;
+    } catch (error) {
+      if (error.name === "AbortError") return;
+    }
+  }
+
+  // Sin hoja nativa (o si falla): WhatsApp con el texto y el enlace.
+  const mensaje = `${text}\n${url}`;
+  try {
+    await navigator.clipboard.writeText(url);
+  } catch {
+    // El portapapeles puede estar bloqueado; igual abrimos WhatsApp.
+  }
+  window.open(
+    `https://wa.me/?text=${encodeURIComponent(mensaje)}`,
+    "_blank",
+    "noopener",
+  );
+  toast("Enlace copiado. Abriendo WhatsApp…", "info");
 }
 
 function kindBadge(kind) {
@@ -264,7 +309,23 @@ function showApp() {
   if (state.controller) {
     requestAnimationFrame(() => state.controller.map.invalidateSize());
   }
-  loadInitial();
+
+  if (state.pendingAlertId) {
+    const id = state.pendingAlertId;
+    state.pendingAlertId = null;
+    startWithDeepLink(id);
+  } else {
+    loadInitial();
+  }
+}
+
+async function startWithDeepLink(id) {
+  // Un enlace compartido manda: no se espera al permiso de ubicación ni al
+  // centro por defecto. Si la alerta ya no está disponible, se abre la vista
+  // normal para que la app no quede en un callejón sin salida.
+  await loadMine();
+  const opened = await openDetail(id, { focus: true });
+  if (!opened) loadInitial();
 }
 
 // ---------- Sesión ----------
@@ -399,6 +460,12 @@ async function loadInitial() {
 function setPanel(kind) {
   state.panel = kind;
 
+  // Al salir del detalle, la barra de direcciones vuelve a la raíz. Si el
+  // usuario llegó por un enlace compartido, refrescar no reabre el detalle.
+  if (state.user && kind !== "detail" && location.pathname.startsWith("/a/")) {
+    history.replaceState(null, "", "/");
+  }
+
   if (!kind) {
     els.panel.hidden = true;
     state.creating = false;
@@ -429,7 +496,7 @@ function onMapClick(event) {
 
 // ---------- Detalle ----------
 
-async function openDetail(id) {
+async function openDetail(id, { focus = false } = {}) {
   state.selectedId = id;
   setPanel("detail");
   els.panelTitle.textContent = "Detalle";
@@ -437,17 +504,29 @@ async function openDetail(id) {
 
   try {
     const detail = await api.alertDetail(id);
-    if (state.selectedId !== id) return;
+    if (state.selectedId !== id) return false;
     if (detail.is_confirmed_by_me) {
       state.confirmedIds.add(id);
     } else {
       state.confirmedIds.delete(id);
     }
+    // El enlace del detalle queda en la barra: se puede copiar y compartir.
+    history.replaceState(null, "", `/a/${id}`);
+    if (focus) {
+      // Zona de la alerta compartida: carga los pines de alrededor y centra.
+      await loadNearbyAt(detail.latitude, detail.longitude, {
+        focus: true,
+        zoom: 16,
+      });
+      if (state.selectedId !== id) return false;
+    }
     renderDetail(detail);
+    return true;
   } catch (error) {
-    if (state.selectedId !== id) return;
+    if (state.selectedId !== id) return false;
     handleError(error);
     setPanel(null);
+    return false;
   }
 }
 
@@ -589,6 +668,13 @@ function renderDetail(alert) {
       );
     });
     actions.append(confirm);
+  }
+
+  if (alert.status === "active") {
+    const share = el("button", "btn", "Compartir");
+    share.type = "button";
+    share.addEventListener("click", () => shareAlert(alert));
+    actions.append(share);
   }
 
   if (!isMine) {
@@ -1050,6 +1136,7 @@ function registerServiceWorker() {
 async function init() {
   wire();
   registerServiceWorker();
+  state.pendingAlertId = deepLinkAlertId();
 
   try {
     if (api.hasSession()) {
