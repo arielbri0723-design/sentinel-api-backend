@@ -2,7 +2,7 @@
 // La sesión es un token Bearer: se guarda en localStorage con vencimiento y se
 // borra ante un 401. En producción todo comparte origen, así que no hay CORS.
 
-import { CONFIG } from "./config.js";
+import { CONFIG } from "./config.js?v=5";
 
 const TOKEN_KEY = "sentinel.session.v1";
 
@@ -200,4 +200,28 @@ export function unreportAlert(id) {
   return request(`/alerts/${encodeURIComponent(id)}/reports`, {
     method: "DELETE",
   });
+}
+
+export function pushConfig() {
+  return request("/push/config");
+}
+
+export function subscribePush(subscription, location = null) {
+  const body = { endpoint: subscription.endpoint, keys: subscription.keys };
+  if (location) {
+    body.latitude = location[0];
+    body.longitude = location[1];
+  }
+  return request("/push/subscriptions", { method: "POST", body });
+}
+
+export function unsubscribePush(endpoint) {
+  return request("/push/subscriptions", {
+    method: "DELETE",
+    body: { endpoint },
+  });
+}
+
+export function testPush() {
+  return request("/push/test", { method: "POST" });
 }

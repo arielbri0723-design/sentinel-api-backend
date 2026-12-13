@@ -160,6 +160,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         "/ready": (30, 60),
         "/auth/login": (5, 900),
         "/auth/register": (5, 900),
+        "/push/test": (5, 60),
     }
     DEFAULT: ClassVar[tuple[int, int]] = (120, 60)
 

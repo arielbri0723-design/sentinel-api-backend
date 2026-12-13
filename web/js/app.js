@@ -1,5 +1,5 @@
-import * as api from "./api.js?v=4";
-import { CONFIG } from "./config.js?v=4";
+import * as api from "./api.js?v=5";
+import { CONFIG } from "./config.js?v=5";
 import {
   KIND_COLORS,
   KIND_LABELS,
@@ -10,7 +10,7 @@ import {
   renderAlerts,
   setDraft,
   setUserMarker,
-} from "./map.js?v=4";
+} from "./map.js?v=5";
 
 const CFG = CONFIG;
 
@@ -43,6 +43,7 @@ const els = {
   btnMine: document.getElementById("btn-mine"),
   btnLogout: document.getElementById("btn-logout"),
   map: document.getElementById("map"),
+  btnNotifications: document.getElementById("btn-notifications"),
   btnLocate: document.getElementById("btn-locate"),
   btnList: document.getElementById("btn-list"),
   btnCreate: document.getElementById("btn-create"),
@@ -72,6 +73,12 @@ const state = {
   createMarker: null,
   createCoordsEl: null,
   mineFilter: null,
+  push: {
+    config: null,
+    enabled: false,
+    endpoint: null,
+    lastSync: 0,
+  },
   toastTimer: null,
 };
 
@@ -175,6 +182,203 @@ async function shareAlert(alert) {
     "noopener",
   );
   toast("Enlace copiado. Abriendo WhatsApp…", "info");
+}
+
+// ---------- Notificaciones push ----------
+
+function pushSupported() {
+  return (
+    "serviceWorker" in navigator &&
+    "PushManager" in window &&
+    "Notification" in window
+  );
+}
+
+function swReady(timeoutMs = 10000) {
+  return new Promise((resolve, reject) => {
+    if (!("serviceWorker" in navigator)) {
+      reject(new Error("El navegador no soporta service workers"));
+      return;
+    }
+    const timer = setTimeout(
+      () => reject(new Error("El service worker no está listo")),
+      timeoutMs,
+    );
+    navigator.serviceWorker.ready.then(
+      (registration) => {
+        clearTimeout(timer);
+        resolve(registration);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+function base64urlToBytes(value) {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized.padEnd(
+    Math.ceil(normalized.length / 4) * 4,
+    "=",
+  );
+  const raw = atob(padded);
+  return Uint8Array.from(raw, (char) => char.charCodeAt(0));
+}
+
+function updatePushButton() {
+  const button = els.btnNotifications;
+  if (!button) return;
+  button.hidden = !state.push.config;
+  if (!state.push.config) return;
+
+  button.textContent = state.push.enabled ? "🔔" : "🔕";
+  button.classList.toggle("is-on", state.push.enabled);
+  const label = state.push.enabled
+    ? "Notificaciones activadas. Tocá para desactivarlas."
+    : "Activar notificaciones de alertas cercanas";
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  button.setAttribute("aria-pressed", String(state.push.enabled));
+}
+
+async function initPush() {
+  if (!els.btnNotifications) return;
+  els.btnNotifications.hidden = true;
+  if (!pushSupported()) return;
+
+  try {
+    const config = await api.pushConfig();
+    if (!config.enabled || !config.public_key) return;
+    state.push.config = config;
+
+    const registration = await swReady();
+    const subscription = await registration.pushManager.getSubscription();
+    state.push.enabled = Boolean(subscription);
+    state.push.endpoint = subscription ? subscription.endpoint : null;
+
+    if (subscription) {
+      // Refresca la fila del servidor: claves, endpoint y zona actual.
+      await api.subscribePush(subscription.toJSON(), state.position);
+      state.push.lastSync = Date.now();
+    }
+    updatePushButton();
+  } catch (error) {
+    // Sin push la app sigue funcionando: el botón queda oculto.
+    console.warn("Notificaciones no disponibles:", error);
+    els.btnNotifications.hidden = true;
+  }
+}
+
+async function enablePush() {
+  if (!state.push.config) return;
+
+  if (Notification.permission === "denied") {
+    toast(
+      "Las notificaciones están bloqueadas. Habilitalas en los ajustes del navegador.",
+      "error",
+    );
+    return;
+  }
+
+  const permission =
+    Notification.permission === "granted"
+      ? "granted"
+      : await Notification.requestPermission();
+  if (permission !== "granted") {
+    toast("No se activaron las notificaciones.", "info");
+    return;
+  }
+
+  const registration = await swReady();
+  let subscription = await registration.pushManager.getSubscription();
+  if (!subscription) {
+    subscription = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: base64urlToBytes(state.push.config.public_key),
+    });
+  }
+
+  await api.subscribePush(subscription.toJSON(), state.position);
+  state.push.enabled = true;
+  state.push.endpoint = subscription.endpoint;
+  state.push.lastSync = Date.now();
+  updatePushButton();
+
+  try {
+    await api.testPush();
+    toast(
+      "Notificaciones activadas. Te enviamos una notificación de prueba.",
+      "ok",
+    );
+  } catch {
+    toast("Notificaciones activadas.", "ok");
+  }
+}
+
+async function disablePush({ silent = false } = {}) {
+  if (!state.push.enabled) {
+    updatePushButton();
+    return;
+  }
+
+  const registration = await swReady().catch(() => null);
+  const subscription = registration
+    ? await registration.pushManager.getSubscription()
+    : null;
+
+  if (subscription) {
+    // Si la baja en el servidor falla, igual se corta el permiso local: el
+    // próximo envío recibe 410 y la fila se limpia sola.
+    try {
+      await api.unsubscribePush(subscription.endpoint);
+    } catch {
+      // Sin conexión: se resuelve en el siguiente envío.
+    }
+    try {
+      await subscription.unsubscribe();
+    } catch {
+      // El navegador ya la había dado de baja.
+    }
+  }
+
+  state.push.enabled = false;
+  state.push.endpoint = null;
+  updatePushButton();
+  if (!silent) toast("Notificaciones desactivadas.", "info");
+}
+
+async function onNotificationsClick() {
+  setBusy(els.btnNotifications, true);
+  try {
+    if (state.push.enabled) {
+      await disablePush();
+    } else {
+      await enablePush();
+    }
+  } catch (error) {
+    handleError(error);
+  } finally {
+    setBusy(els.btnNotifications, false);
+    updatePushButton();
+  }
+}
+
+async function syncPushLocation(position) {
+  if (!state.push.enabled || !position) return;
+  // Una sincronización cada cinco minutos alcanza para seguir la zona.
+  if (Date.now() - state.push.lastSync < 5 * 60 * 1000) return;
+
+  try {
+    const registration = await swReady();
+    const subscription = await registration.pushManager.getSubscription();
+    if (!subscription) return;
+    await api.subscribePush(subscription.toJSON(), position);
+    state.push.lastSync = Date.now();
+  } catch {
+    // La ubicación es opcional: sin ella se reciben todos los avisos.
+  }
 }
 
 function kindBadge(kind) {
@@ -317,6 +521,8 @@ function showApp() {
   } else {
     loadInitial();
   }
+
+  initPush();
 }
 
 async function startWithDeepLink(id) {
@@ -355,6 +561,13 @@ function logoutLocal() {
 }
 
 async function logout() {
+  // Se corta el push antes de borrar la sesión: el dispositivo deja de recibir
+  // avisos de esta cuenta y la fila del servidor se elimina con el token.
+  try {
+    await disablePush({ silent: true });
+  } catch {
+    // Aunque falle, la sesión local se borra igual.
+  }
   try {
     await api.logout();
   } catch {
@@ -450,6 +663,7 @@ async function loadInitial() {
   if (position) {
     els.locHint.hidden = true;
     await loadNearbyAt(position[0], position[1], { focus: true, zoom: 15 });
+    syncPushLocation(position);
   } else {
     els.locHint.hidden = false;
   }
@@ -1093,6 +1307,7 @@ function wire() {
 
   els.btnMine.addEventListener("click", openMine);
   els.btnLogout.addEventListener("click", logout);
+  els.btnNotifications.addEventListener("click", onNotificationsClick);
   els.btnCreate.addEventListener("click", openCreate);
   els.btnList.addEventListener("click", openList);
   els.panelClose.addEventListener("click", () => setPanel(null));
@@ -1106,6 +1321,7 @@ function wire() {
       focusOn(state.controller, position[0], position[1], 16);
       els.locHint.hidden = true;
       await loadNearbyAt(position[0], position[1]);
+      syncPushLocation(position);
     }
   });
 

@@ -87,6 +87,31 @@ Editá `.env`:
 - `ACME_EMAIL`: un correo válido para Let's Encrypt.
 - Las cuatro contraseñas: generá cada una con `openssl rand -hex 32`.
 - No uses símbolos en las contraseñas: rompen las URLs de conexión.
+- `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` y `VAPID_SUBJECT`: generá un par
+  propio para producción (no reutilices el del piloto) y pegalo en `.env`.
+  Sin las dos claves el push queda apagado. Con el código ya desplegado:
+
+  ```bash
+  docker compose --profile migrate run --rm --no-deps migrate python - <<'PY'
+  import base64
+  from cryptography.hazmat.primitives import serialization
+  from cryptography.hazmat.primitives.asymmetric import ec
+
+  clave = ec.generate_private_key(ec.SECP256R1())
+  privada = clave.private_bytes(
+      serialization.Encoding.DER,
+      serialization.PrivateFormat.PKCS8,
+      serialization.NoEncryption(),
+  )
+  publica = clave.public_key().public_bytes(
+      serialization.Encoding.X962,
+      serialization.PublicFormat.UncompressedPoint,
+  )
+  codificar = lambda b: base64.urlsafe_b64encode(b).decode().rstrip("=")
+  print("VAPID_PUBLIC_KEY=" + codificar(publica))
+  print("VAPID_PRIVATE_KEY=" + codificar(privada))
+  PY
+  ```
 
 Antes de levantar, confirmá que el dominio ya resuelve al VPS:
 
@@ -133,7 +158,13 @@ curl -s "https://<dominio>/manifest.webmanifest" | head
 
 En el navegador, la app debe cargar sin errores en consola, mostrar los tiles,
 permitir instalar la PWA y sobrevivir a un recargado sin conexión (shell). El
-service worker nunca cachea `/auth`, `/alerts`, `/health` ni los tiles.
+service worker nunca cachea `/auth`, `/alerts`, `/push`, `/health` ni los tiles.
+
+Con dos cuentas, activá la campana en una y publicá una alerta desde la otra
+dentro del radio (`PUSH_RADIUS_M`, 15 km por defecto): debe aparecer la
+notificación y, al tocarla, abrir el detalle. Revisá además que el botón de
+prueba (`/push/test` desde la app) llegue al dispositivo. En iPhone el push
+requiere iOS 16.4+ y la PWA agregada a la pantalla de inicio.
 
 Antes de abrir el registro, probá el flujo completo con dos cuentas: crear,
 confirmar, reportar, extender, cerrar, eliminar y salir. El piloto debe ser

@@ -1,15 +1,15 @@
 // Cachea el shell de la app para que abra sin conexión.
 // La API y los tiles del mapa nunca se cachean.
-const VERSION = "sentinel-v4";
+const VERSION = "sentinel-v5";
 
 const APP_SHELL = [
   "/",
   "/index.html",
   "/assets/app.css",
-  "/js/app.js?v=4",
-  "/js/api.js?v=4",
-  "/js/config.js?v=4",
-  "/js/map.js?v=4",
+  "/js/app.js?v=5",
+  "/js/api.js?v=5",
+  "/js/config.js?v=5",
+  "/js/map.js?v=5",
   "/vendor/leaflet/leaflet.js",
   "/vendor/leaflet/leaflet.css",
   "/vendor/leaflet/images/marker-icon.png",
@@ -46,6 +46,8 @@ function isApi(pathname) {
     pathname === "/ready" ||
     pathname === "/alerts" ||
     pathname.startsWith("/alerts/") ||
+    pathname === "/push" ||
+    pathname.startsWith("/push/") ||
     pathname === "/auth" ||
     pathname.startsWith("/auth/")
   );
@@ -84,4 +86,73 @@ self.addEventListener("fetch", (event) => {
   }
 
   event.respondWith(networkFirst(request));
+});
+
+// ---------- Notificaciones push ----------
+
+self.addEventListener("push", (event) => {
+  let payload = {};
+  if (event.data) {
+    try {
+      payload = event.data.json();
+    } catch {
+      payload = { body: event.data.text() };
+    }
+  }
+
+  const title =
+    typeof payload.title === "string" && payload.title
+      ? payload.title
+      : "Sentinel";
+  const url =
+    typeof payload.url === "string" && payload.url.startsWith("/")
+      ? payload.url
+      : "/";
+  const options = {
+    body:
+      typeof payload.body === "string" && payload.body
+        ? payload.body
+        : "Hay una alerta cerca.",
+    icon: "/icons/icon-192.png",
+    badge: "/icons/icon-192.png",
+    data: { url },
+  };
+  if (typeof payload.tag === "string" && payload.tag) {
+    options.tag = payload.tag;
+  }
+
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const data = event.notification.data || {};
+  const target = new URL(
+    typeof data.url === "string" ? data.url : "/",
+    self.location.origin,
+  );
+  if (target.origin !== self.location.origin) target.href = "/";
+
+  event.waitUntil(
+    (async () => {
+      const ventanas = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      for (const ventana of ventanas) {
+        if (new URL(ventana.url).origin !== self.location.origin) continue;
+        await ventana.focus();
+        if ("navigate" in ventana) {
+          try {
+            await ventana.navigate(target.href);
+            return;
+          } catch {
+            // Algunos navegadores no dejan navegar la pestaña; se abre otra.
+          }
+        }
+        return;
+      }
+      await self.clients.openWindow(target.href);
+    })(),
+  );
 });

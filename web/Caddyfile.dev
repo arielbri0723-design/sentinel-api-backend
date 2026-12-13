@@ -3,7 +3,7 @@
 :8080 {
 	encode zstd gzip
 
-	@api path /auth /auth/* /alerts /alerts/* /health /ready
+	@api path /auth /auth/* /alerts /alerts/* /push /push/* /health /ready
 	handle @api {
 		reverse_proxy api:8000
 	}

@@ -17,7 +17,7 @@ Incluye además una PWA mínima para validar el producto con un piloto cerrado; 
 - **Fase 4 (completada):** ciclo de vida y confianza de alertas: detalle, historial propio, `PATCH` para extender o cerrar, confirmaciones idempotentes y reportes privados con desglose. Detalle en `docs/FASE4.md`.
 - **Cierre del backend (completado):** retiro de reportes propios y job de retención de alertas vencidas, con documentación y suite al día. Detalle en `docs/CIERRE_BACKEND.md`.
 - **Despliegue mínimo (preparado):** Compose de producción con Caddy y TLS, scripts de backup/restore/deploy y runbook para un VPS. Falta ejecutarlo en un servidor real. Detalle en `docs/DESPLIEGUE.md`.
-- **Cliente web / PWA (listo para el piloto):** mapa, registro, login, creación de alertas, confirmaciones, reportes, “Mis alertas” y cierre o borrado. Es same-origin, sin build ni Node: Caddy sirve `web/` y hace proxy de la API. Falta probarlo con 10 a 20 personas en un VPS. Detalle en `docs/DESPLIEGUE.md`.
+- **Cliente web / PWA (listo para el piloto):** mapa, registro, login, creación de alertas, confirmaciones, reportes, “Mis alertas”, cierre o borrado, compartir por WhatsApp y notificaciones push de alertas cercanas. Es same-origin, sin build ni Node: Caddy sirve `web/` y hace proxy de la API. Falta probarlo con 10 a 20 personas en un VPS. Detalle en `docs/DESPLIEGUE.md`.
 - **CI:** `main` protegida con PR obligatorio y 4 checks estrictos (`pytest`, `integración`, `imagen Docker` y `cliente web`); los jobs corren `ruff`, `pip-audit` y las validaciones de la PWA como pasos bloqueantes.
 
 ## Tecnologías
@@ -27,6 +27,7 @@ Incluye además una PWA mínima para validar el producto con un piloto cerrado; 
 - PostgreSQL 16 con PostGIS 3.4 (`postgis/postgis:16-3.4`) y RLS
 - Redis 7 (persistencia AOF, con contraseña) para sesiones y lockout
 - Argon2id (`pwdlib`) · email-validator
+- Web Push: `pywebpush` 2.5 con VAPID y cifrado `aes128gcm`
 - Docker y Docker Compose
 - Pytest 9.2 · httpx2 2.17 · Ruff 0.17
 - PWA sin build: HTML, CSS y JavaScript nativos · Leaflet 1.9.4 vendorizado
@@ -136,7 +137,7 @@ Requisito: Docker Desktop **iniciado** (si no, `docker compose` falla con `canno
 1. Crea tu archivo de entorno:
    - Windows PowerShell: `Copy-Item .env.example .env`
    - Linux / macOS: `cp .env.example .env`
-2. Abre `.env` y reemplaza los valores de ejemplo por contraseñas propias, largas, distintas entre sí y solo con letras y números. Los símbolos (`@ : / # ?`) rompen las URLs de conexión. Hay cinco contraseñas: `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `PGADMIN_PASSWORD`, `APP_PASSWORD` (la que usa la API para conectarse a Postgres) y `MIGRATION_PASSWORD` (solo la usan las migraciones). Este archivo no se sube al repositorio. Opcionalmente, `ALERT_RETENTION_DAYS` (30 por defecto) y `RETENTION_INTERVAL_HOURS` (24 por defecto) ajustan el job de retención.
+2. Abre `.env` y reemplaza los valores de ejemplo por contraseñas propias, largas, distintas entre sí y solo con letras y números. Los símbolos (`@ : / # ?`) rompen las URLs de conexión. Hay cinco contraseñas: `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `PGADMIN_PASSWORD`, `APP_PASSWORD` (la que usa la API para conectarse a Postgres) y `MIGRATION_PASSWORD` (solo la usan las migraciones). Este archivo no se sube al repositorio. Opcionalmente, `ALERT_RETENTION_DAYS` (30 por defecto) y `RETENTION_INTERVAL_HOURS` (24 por defecto) ajustan el job de retención. Para las notificaciones push hay que generar un par VAPID con `python -c` o un script de una sola vez y completar `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` y `VAPID_SUBJECT`; sin las dos claves el envío queda apagado y la PWA esconde el botón. `PUSH_RADIUS_M` (15 km por defecto) decide qué alertas se consideran de la zona.
 3. Levanta los servicios:
 
 ```bash
@@ -302,7 +303,7 @@ chmod 600 .env
 ```
 
 - `deploy/docker-compose.prod.yml` agrega Caddy y los ajustes de producción.
-- Caddy sirve la PWA en la raíz del dominio y hace proxy de `/auth`, `/alerts` y `/health` a la API, todo en el mismo origen.
+- Caddy sirve la PWA en la raíz del dominio y hace proxy de `/auth`, `/alerts`, `/push` y `/health` a la API, todo en el mismo origen.
 - `scripts/backup.sh` genera un dump verificable; `scripts/restore.sh` lo prueba en una base descartable.
 - `scripts/deploy.sh` hace backup previo, aplica migraciones y espera los healthchecks.
 - `/ready` queda bloqueado desde internet; el monitoreo externo usa `/health`.
@@ -315,6 +316,7 @@ chmod 600 .env
 - Las alertas usan RLS: sin sesión no se devuelve ninguna fila y solo el dueño puede crear o borrar. El estado de la alerta se filtra en la consulta, no en la política.
 - `/ready` acepta hasta 30 peticiones por minuto por IP (429 y `Retry-After` después); el resto de las rutas, 120. `/auth/login` y `/auth/register` aceptan 5 intentos cada 15 minutos. Las respuestas llevan headers de seguridad y no exponen CORS. El backend del límite es `memory` por defecto; `docker-compose.yml` usa `redis` para compartirlo entre procesos.
 - `POST /alerts` suma a ese límite por IP una cuota por cuenta en Redis: 3 publicaciones por minuto y 10 por hora, con ventana deslizante y `Retry-After` desde el miembro más viejo. Un rechazo no consume cupo y, si el `INSERT` falla, el cupo se devuelve. El middleware por IP no distingue usuarios; esta capa sí, y comparte estado entre workers.
+- Las suscripciones push tienen RLS por usuario y una PK propia: un usuario puede tener varios dispositivos y el mismo endpoint se actualiza sin duplicarse. El endpoint que envía el navegador se valida contra una lista de servicios conocidos (FCM, Mozilla, WNS, Apple) para que el servidor no pueda ser usado como proxy hacia direcciones internas. Las suscripciones que el servicio da de baja (404/410) se borran solas.
 - El contenedor de la API corre como usuario sin privilegios (`appuser`), no como root.
 - Redis exige contraseña y guarda sus datos con persistencia AOF.
 - Las contraseñas viven en `.env`, que está en `.gitignore`.

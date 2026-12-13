@@ -15,6 +15,14 @@ class Settings(BaseSettings):
     # El job de retención borra alertas vencidas hace más de estos días.
     alert_retention_days: int = Field(default=30, ge=0)
     retention_interval_hours: int = Field(default=24, ge=1)
+    # Web Push. Sin las dos claves el envío queda apagado y la PWA esconde el
+    # botón; `sub` es el contacto que exige el protocolo VAPID.
+    vapid_public_key: str = ""
+    vapid_private_key: str = ""
+    vapid_subject: str = "mailto:sentinel@example.com"
+    # Los avisos llegan a suscriptores dentro de este radio. Una suscripción
+    # sin ubicación recibe todos (el piloto cubre una sola zona).
+    push_radius_m: int = Field(default=15000, ge=100, le=100_000)
 
 
 @lru_cache

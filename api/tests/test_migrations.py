@@ -216,6 +216,57 @@ def test_la_tabla_de_reportes_tiene_rls(test_engine: Engine) -> None:
     assert politica_delete.lstrip("(").startswith("user_id =")
 
 
+def test_la_tabla_de_push_tiene_rls(test_engine: Engine) -> None:
+    command.upgrade(_config(), "head")
+
+    inspector = inspect(test_engine)
+    assert inspector.has_table("push_subscriptions")
+    columnas = {
+        columna["name"]
+        for columna in inspector.get_columns("push_subscriptions")
+    }
+    assert columnas == {
+        "id",
+        "user_id",
+        "endpoint",
+        "p256dh",
+        "auth",
+        "latitude",
+        "longitude",
+        "created_at",
+        "last_seen_at",
+    }
+    unicas = inspector.get_unique_constraints("push_subscriptions")
+    assert any(
+        item["column_names"] == ["user_id", "endpoint"] for item in unicas
+    )
+
+    with test_engine.connect() as connection:
+        rls, forzada = connection.execute(
+            text(
+                "SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
+                "WHERE relname = 'push_subscriptions'"
+            )
+        ).one()
+        politicas = connection.execute(
+            text(
+                "SELECT count(*) FROM pg_policies "
+                "WHERE tablename = 'push_subscriptions'"
+            )
+        ).scalar_one()
+        politica_select = connection.execute(
+            text(
+                "SELECT qual FROM pg_policies "
+                "WHERE tablename = 'push_subscriptions' AND cmd = 'SELECT'"
+            )
+        ).scalar_one()
+
+    assert rls is True
+    assert forzada is True
+    assert politicas == 4
+    assert politica_select.lstrip("(").startswith("user_id =")
+
+
 def test_las_migraciones_suben_y_bajan(test_engine: Engine) -> None:
     config = _config()
 

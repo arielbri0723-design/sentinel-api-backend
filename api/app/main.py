@@ -1,7 +1,16 @@
+import logging
+
 from fastapi import FastAPI
 
 from .ratelimit import RateLimitMiddleware
-from .routers import alerts, auth, health
+from .routers import alerts, auth, health, push
+
+# Sin configuración, los `logger.info` de los servicios (por ejemplo el
+# resultado de cada envío push) no aparecen en `docker logs`.
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(levelname)s: %(name)s: %(message)s",
+)
 
 # Sin documentación pública: se activará solo en desarrollo.
 app = FastAPI(
@@ -30,3 +39,4 @@ async def cabeceras_seguras(request, call_next):
 app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(alerts.router)
+app.include_router(push.router)

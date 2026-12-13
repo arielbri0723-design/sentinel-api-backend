@@ -374,6 +374,11 @@ img {
   background: var(--surface);
 }
 
+.map-actions .btn.icon.is-on {
+  border-color: var(--orange);
+  color: var(--orange-600);
+}
+
 .search-area {
   position: absolute;
   left: 50%;

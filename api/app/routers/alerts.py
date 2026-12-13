@@ -2,7 +2,15 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    Response,
+    status,
+)
 from sqlalchemy.orm import Session
 
 from .. import limits
@@ -22,6 +30,7 @@ from ..schemas.alert import (
     EstadoAlerta,
 )
 from ..services import alerts as alerts_service
+from ..services import push as push_service
 
 router = APIRouter(prefix="/alerts", tags=["alertas"])
 
@@ -108,6 +117,7 @@ def _verificar_publicacion(
 )
 def crear_alerta(
     payload: AlertCreate,
+    background: BackgroundTasks,
     usuario: User = Depends(get_current_user),
     session: Session = Depends(get_session),
     cupo: limits.ResultadoCupo = Depends(_verificar_publicacion),
@@ -119,6 +129,18 @@ def crear_alerta(
         # El advisory lock lo libera el cierre de la sesión al propagar.
         limits.devolver_publicacion(usuario.id, cupo.miembro)
         raise
+    # La notificación sale después de responder: el push no demora el alta.
+    background.add_task(
+        push_service.enviar_aviso,
+        push_service.Aviso(
+            alert_id=ubicada.alerta.id,
+            owner_id=usuario.id,
+            kind=ubicada.alerta.kind,
+            description=ubicada.alerta.description,
+            latitude=ubicada.latitude,
+            longitude=ubicada.longitude,
+        ),
+    )
     return _a_respuesta(ubicada)
 
 
