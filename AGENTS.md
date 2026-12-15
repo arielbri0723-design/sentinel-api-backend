@@ -39,11 +39,11 @@ está en desarrollo; ya incluye autenticación y alertas geolocalizadas, pero no
 - Cliente web / PWA listo para el piloto (`web/`): HTML, CSS y JavaScript
   nativos, Leaflet vendorizado, sin build ni Node. Caddy sirve la PWA en la raíz
   del mismo origen y hace proxy de `/auth`, `/alerts`, `/push` y `/health`, así que no
-  hace falta CORS. Cubre registro, login, mapa, crear, confirmar, reportar,
-  compartir por WhatsApp con enlace directo, notificaciones push de alertas
-  cercanas, “Mis alertas”, extender, cerrar, eliminar y logout. Validado con
-  Lighthouse (accesibilidad y buenas prácticas 100) y un flujo real de punta a
-  punta.
+  hace falta CORS. Cubre registro, login, mapa con agrupado de pines y filtros
+  por tipo, crear, confirmar, reportar, compartir por WhatsApp con enlace
+  directo, notificaciones push de alertas cercanas, “Mis alertas”, extender,
+  cerrar, eliminar y logout. Validado con Lighthouse (accesibilidad y buenas
+  prácticas 100) y un flujo real de punta a punta.
 - Detalle completo y prompt de traspaso: `docs/INFORME_HITO1.md`.
 
 ## Comandos
@@ -118,7 +118,8 @@ docker compose logs -f api
 - Cada alerta se comparte como `/a/<uuid>`. Caddy hace `try_files` a `index.html`, el service worker usa el shell como respaldo de navegación y la app valida el UUID antes de abrir el detalle. Al cerrar el detalle la URL vuelve a `/`; no agregar rutas nuevas sin actualizar `@revalidate` en los Caddyfile.
 - La CSP es estricta: no hay scripts ni estilos inline, y todo se renderiza con `textContent`. `scripts/check_web.py` falla si aparece `eval`, `new Function` o un recurso local inexistente.
 - Web Push: las claves VAPID viven en `.env` (nunca en el repo) y no se rotan sin volver a suscribir los dispositivos. `push_subscriptions` tiene RLS por usuario, PK propia y unicidad `(user_id, endpoint)`; el endpoint se valida contra una lista de servicios conocidos para evitar SSRF. El envío corre en una tarea de fondo al crear la alerta y en `/push/test`; los 404/410 borran la suscripción. El service worker (`sentinel-v5`) maneja `push` y `notificationclick` y abre `/a/<uuid>`. Sin HTTPS (o localhost) no hay push; en iPhone hace falta iOS 16.4+ y la PWA agregada a la pantalla de inicio.
-- Los tiles de OpenStreetMap exigen un `Referer` válido: mantener `Referrer-Policy "strict-origin-when-cross-origin"`. Los tiles estándar son solo para el piloto; con tráfico real hace falta un proveedor de tiles.
+- Los tiles son los estándar de OpenStreetMap (sin API key): la CSP permite `https://tile.openstreetmap.org` y `check_web.py` falla si desaparece. El `Referrer-Policy "strict-origin-when-cross-origin"` es obligatorio: sin Referer el servidor de OSM responde 403. CARTO Voyager, Stadia y MapTiler ahora exigen key (CARTO muestra “API KEY REQUIRED” en el tile), así que un estilo más lindo queda para cuando haya key o tiles propios en el VPS.
+- Los pines del mapa usan `L.markerClusterGroup` (plugin vendorizado en `web/vendor/markercluster`): no reemplazar los `L.marker` por vectores o el agrupado deja de funcionar. Los círculos de radio viven en una capa aparte (`areasLayer`) para que el área se vea aunque el pin esté dentro de un grupo. `renderAlerts` recibe solo las alertas visibles según el filtro por tipo; el filtro se guarda en `localStorage` (`sentinel.kindFilter.v1`).
 - Las sesiones se renuevan con el uso: 30 días desde la última petición, no desde el login. `sessions.py` guarda además un set `sessions:<usuario_id>` con los hashes de los tokens para poder cerrar todas las sesiones de una cuenta al cambiar la contraseña. El cliente estira su `expiresAt` local en cada respuesta autenticada; si se toca el TTL, actualizar `SESSION_TTL_MS` en `web/js/api.js`.
 - Recuperación de contraseña: `POST /auth/forgot-password` responde 204 siempre (exista o no la cuenta) y encola el correo en una tarea de fondo; `POST /auth/reset-password` consume el token una sola vez, cambia el hash, cierra todas las sesiones y libera el bloqueo por intentos. El token vive 30 minutos y en Redis solo queda su SHA-256. El enlace se arma con `PUBLIC_BASE_URL`, que tiene que ser la URL pública real, no la del contenedor. Sin SMTP configurado no se envía nada y queda un aviso en el log.
 - El token se guarda en `localStorage` con su vencimiento y se limpia al recibir 401. Es aceptable para el piloto; una app con requisitos más altos debería migrar a cookies `HttpOnly` o un almacenamiento más seguro.

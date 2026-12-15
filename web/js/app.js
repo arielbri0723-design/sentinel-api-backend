@@ -1,16 +1,17 @@
-import * as api from "./api.js?v=5";
-import { CONFIG } from "./config.js?v=5";
+import * as api from "./api.js?v=6";
+import { CONFIG } from "./config.js?v=6";
 import {
   KIND_COLORS,
   KIND_LABELS,
   centerOf,
+  clearAlerts,
   clearDraft,
   createMapController,
   focusOn,
   renderAlerts,
   setDraft,
   setUserMarker,
-} from "./map.js?v=5";
+} from "./map.js?v=6";
 
 const CFG = CONFIG;
 
@@ -27,6 +28,15 @@ const REPORT_REASONS = [
   ["spam", "Spam"],
   ["otro", "Otro motivo"],
 ];
+
+// El filtro por tipo se recuerda entre visitas: si alguien mira solo obras,
+// no tiene que volver a elegirlo cada vez que abre la app.
+const KIND_FILTER_KEY = "sentinel.kindFilter.v1";
+const ALL_KINDS = "todas";
+
+function knownKind(kind) {
+  return Object.prototype.hasOwnProperty.call(KIND_LABELS, kind);
+}
 
 const els = {
   boot: document.getElementById("boot"),
@@ -51,6 +61,7 @@ const els = {
   btnMine: document.getElementById("btn-mine"),
   btnLogout: document.getElementById("btn-logout"),
   map: document.getElementById("map"),
+  mapFilters: document.getElementById("map-filters"),
   btnNotifications: document.getElementById("btn-notifications"),
   btnLocate: document.getElementById("btn-locate"),
   btnList: document.getElementById("btn-list"),
@@ -82,6 +93,8 @@ const state = {
   createMarker: null,
   createCoordsEl: null,
   mineFilter: null,
+  kindFilter: loadKindFilter(),
+  accuracy: null,
   push: {
     config: null,
     enabled: false,
@@ -652,11 +665,13 @@ function logoutLocal() {
   state.selectedId = null;
 
   if (state.controller) {
-    state.controller.alertsLayer.clearLayers();
+    clearAlerts(state.controller);
     state.controller.userLayer.clearLayers();
     clearDraft(state.controller);
   }
   state.createMarker = null;
+  renderFilters();
+  updateListButton();
 
   setPanel(null);
   els.authForm.reset();
@@ -681,7 +696,107 @@ async function logout() {
   logoutLocal();
 }
 
+// ---------- Filtro por tipo ----------
+
+function loadKindFilter() {
+  try {
+    const value = localStorage.getItem(KIND_FILTER_KEY);
+    if (value === ALL_KINDS) return ALL_KINDS;
+    if (value && knownKind(value)) return value;
+  } catch {
+    // Sin localStorage (modo privado viejo) se arranca sin filtro.
+  }
+  return ALL_KINDS;
+}
+
+function saveKindFilter(value) {
+  try {
+    localStorage.setItem(KIND_FILTER_KEY, value);
+  } catch {
+    // El filtro es una comodidad: si no se puede guardar, sigue andando.
+  }
+}
+
+function visibleAlerts() {
+  if (state.kindFilter === ALL_KINDS) return state.alerts;
+  return state.alerts.filter(
+    (alert) =>
+      (knownKind(alert.kind) ? alert.kind : "otro") === state.kindFilter,
+  );
+}
+
+function buildFilterChips() {
+  const alerts = state.alerts || [];
+  const counts = new Map();
+  for (const alert of alerts) {
+    const kind = knownKind(alert.kind) ? alert.kind : "otro";
+    counts.set(kind, (counts.get(kind) || 0) + 1);
+  }
+
+  const options = [[ALL_KINDS, "Todas", alerts.length]];
+  for (const [kind, label] of Object.entries(KIND_LABELS)) {
+    const count = counts.get(kind) || 0;
+    // Los tipos sin alertas se ocultan, salvo el que está elegido: así el
+    // filtro se puede destrabar aunque la zona se haya quedado sin ellos.
+    if (!count && state.kindFilter !== kind) continue;
+    options.push([kind, label, count]);
+  }
+
+  const row = el("div", "chip-row");
+  for (const [value, label, count] of options) {
+    const active = state.kindFilter === value;
+    const chip = el("button", `chip ${active ? "is-active" : ""}`);
+    chip.type = "button";
+    chip.setAttribute("aria-pressed", String(active));
+    if (value !== ALL_KINDS) {
+      const dot = el("span", "dot");
+      dot.style.background = KIND_COLORS[value] || KIND_COLORS.otro;
+      chip.append(dot);
+    }
+    chip.append(el("span", "", `${label} (${count})`));
+    chip.addEventListener("click", () => setKindFilter(value));
+    row.append(chip);
+  }
+  return row;
+}
+
+function renderFilters() {
+  if (!els.mapFilters) return;
+  if (!state.alerts.length) {
+    els.mapFilters.hidden = true;
+    els.mapFilters.replaceChildren();
+    return;
+  }
+  els.mapFilters.replaceChildren(buildFilterChips());
+  els.mapFilters.hidden = false;
+}
+
+function updateListButton() {
+  if (!els.btnList) return;
+  const total = state.alerts.length;
+  const visible = visibleAlerts().length;
+  if (!total) {
+    els.btnList.textContent = "Lista";
+  } else if (state.kindFilter === ALL_KINDS || visible === total) {
+    els.btnList.textContent = `Lista (${total})`;
+  } else {
+    els.btnList.textContent = `Lista (${visible}/${total})`;
+  }
+}
+
+function setKindFilter(value) {
+  state.kindFilter = value;
+  saveKindFilter(value);
+  renderFilters();
+  updateListButton();
+  if (state.controller) {
+    renderAlerts(state.controller, visibleAlerts(), (id) => openDetail(id));
+  }
+  if (state.panel === "list") renderList();
+}
+
 // ---------- Ubicación y alertas cercanas ----------
+
 
 function requestLocation({ silent = false } = {}) {
   return new Promise((resolve) => {
@@ -698,7 +813,10 @@ function requestLocation({ silent = false } = {}) {
         const lat = position.coords.latitude;
         const lon = position.coords.longitude;
         state.position = [lat, lon];
-        if (state.controller) setUserMarker(state.controller, lat, lon);
+        state.accuracy = position.coords.accuracy ?? null;
+        if (state.controller) {
+          setUserMarker(state.controller, lat, lon, state.accuracy);
+        }
         resolve(state.position);
       },
       () => {
@@ -723,14 +841,11 @@ async function loadNearbyAt(lat, lon, { focus = false, zoom } = {}) {
       CFG.nearbyRadiusM,
       CFG.nearbyLimit,
     );
-    if (els.btnList) {
-      els.btnList.textContent = state.alerts.length
-        ? `Lista (${state.alerts.length})`
-        : "Lista";
-    }
+    updateListButton();
+    renderFilters();
     if (state.panel === "list") renderList();
     if (state.controller) {
-      renderAlerts(state.controller, state.alerts, (id) => openDetail(id));
+      renderAlerts(state.controller, visibleAlerts(), (id) => openDetail(id));
       if (focus) focusOn(state.controller, lat, lon, zoom);
     }
   } catch (error) {
@@ -770,6 +885,8 @@ async function loadInitial() {
     await loadNearbyAt(position[0], position[1], { focus: true, zoom: 15 });
     syncPushLocation(position);
   } else {
+    els.locHint.textContent =
+      "No pudimos ubicarte. Mové el mapa y tocá «Buscar en esta zona».";
     els.locHint.hidden = false;
   }
 }
@@ -838,6 +955,11 @@ async function openDetail(id, { focus = false } = {}) {
         zoom: 16,
       });
       if (state.selectedId !== id) return false;
+    } else if (state.controller) {
+      // Abierta desde la lista o «Mis alertas»: llevar el mapa al pin sin
+      // alejar demasiado lo que el usuario ya estaba mirando.
+      const zoom = Math.max(state.controller.map.getZoom(), 15);
+      focusOn(state.controller, detail.latitude, detail.longitude, zoom);
     }
     renderDetail(detail);
     return true;
@@ -862,13 +984,17 @@ function renderList() {
   const body = els.panelBody;
   body.replaceChildren();
 
-  const alerts = state.alerts || [];
+  if (state.alerts.length) body.append(buildFilterChips());
+
+  const alerts = visibleAlerts();
   if (!alerts.length) {
     body.append(
       el(
         "p",
         "form-note",
-        "No hay alertas cerca. Mové el mapa y tocá «Buscar en esta zona».",
+        state.alerts.length
+          ? "No hay alertas de ese tipo cerca. Probá con «Todas»."
+          : "No hay alertas cerca. Mové el mapa y tocá «Buscar en esta zona».",
       ),
     );
     return;
@@ -1307,6 +1433,10 @@ function openCreate() {
     setBusy(submit, true, "Publicando…");
     try {
       const created = await api.createAlert(payload);
+      // La alerta recién publicada tiene que verse aunque hubiera un filtro
+      // de otro tipo activo.
+      state.kindFilter = ALL_KINDS;
+      saveKindFilter(ALL_KINDS);
       setPanel(null);
       await Promise.all([refreshNearby(), loadMine()]);
       toast("Alerta publicada.", "ok");

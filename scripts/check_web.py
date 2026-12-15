@@ -22,6 +22,7 @@ INDEX = WEB / "index.html"
 MANIFEST = WEB / "manifest.webmanifest"
 SERVICE_WORKER = WEB / "sw.js"
 CADDYFILES = [ROOT / "deploy" / "Caddyfile", WEB / "Caddyfile.dev"]
+CONFIG_JS = WEB / "js" / "config.js"
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -78,6 +79,7 @@ def main() -> int:
 
     # --- Manifiesto e iconos ---
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    config_js = CONFIG_JS.read_text(encoding="utf-8")
     check(manifest.get("start_url") == "/", "manifest: start_url debe ser /", errors)
     check(manifest.get("display") == "standalone", "manifest: display debe ser standalone", errors)
 
@@ -119,14 +121,16 @@ def main() -> int:
             path = local_asset(asset)
             check(path is not None and path.is_file(), f"sw.js: falta {asset}", errors)
 
-    # --- CSP: los tiles de OSM necesitan host y Referer ---
+    # --- CSP: los tiles necesitan host y Referer ---
+    tile_host = "tile.openstreetmap.org"
+    check(tile_host in config_js, "config.js: falta el host de tiles de OSM", errors)
     for caddyfile in CADDYFILES:
         text = caddyfile.read_text(encoding="utf-8")
         name = caddyfile.relative_to(ROOT)
-        check("tile.openstreetmap.org" in text, f"{name}: CSP sin tiles de OSM", errors)
+        check(tile_host in text, f"{name}: CSP sin tiles de OSM", errors)
         check(
             'Referrer-Policy "strict-origin-when-cross-origin"' in text,
-            f"{name}: Referer incompatible con OSM",
+            f"{name}: Referer incompatible con los tiles",
             errors,
         )
         check("'unsafe-eval'" not in text, f"{name}: CSP permite unsafe-eval", errors)

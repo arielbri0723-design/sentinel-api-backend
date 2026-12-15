@@ -16,7 +16,8 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
 
     <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
-    <link rel="stylesheet" href="/assets/app.css" />
+    <link rel="stylesheet" href="/vendor/markercluster/MarkerCluster.css" />
+    <link rel="stylesheet" href="/assets/app.css?v=6" />
   </head>
   <body>
     <div id="boot" class="boot">
@@ -158,6 +159,14 @@
       <main class="map-wrap">
         <div id="map" aria-label="Mapa de alertas cercanas"></div>
 
+        <div
+          id="map-filters"
+          class="map-filters"
+          role="group"
+          aria-label="Filtrar alertas por tipo"
+          hidden
+        ></div>
+
         <button id="btn-search-area" class="btn search-area" type="button" hidden>
           Buscar en esta zona
         </button>
@@ -217,6 +226,7 @@
     </section>
 
     <script src="/vendor/leaflet/leaflet.js"></script>
-    <script type="module" src="/js/app.js?v=5"></script>
+    <script src="/vendor/markercluster/leaflet.markercluster.js"></script>
+    <script type="module" src="/js/app.js?v=6"></script>
   </body>
 </html>

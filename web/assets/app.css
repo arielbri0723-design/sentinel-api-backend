@@ -416,6 +416,137 @@ img {
   box-shadow: 0 4px 14px rgba(11, 59, 54, 0.28);
 }
 
+/* ---------- Mapa: filtros por tipo ---------- */
+.map-filters {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  z-index: 950;
+  display: flex;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding-bottom: 4px;
+}
+
+.map-filters::-webkit-scrollbar {
+  display: none;
+}
+
+.map-filters .chip-row {
+  width: max-content;
+  padding-right: 12px;
+}
+
+.chip-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.panel-body .chip-row {
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.96);
+  color: var(--teal);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(11, 59, 54, 0.16);
+}
+
+.chip:hover {
+  border-color: #b9cbc7;
+}
+
+.chip.is-active {
+  border-color: var(--teal);
+  background: var(--teal);
+  color: #fff;
+}
+
+.chip .dot {
+  width: 8px;
+  height: 8px;
+}
+
+.chip.is-active .dot {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+}
+
+/* ---------- Mapa: pines y grupos ---------- */
+.alert-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: none;
+}
+
+.alert-dot {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: var(--teal);
+  box-shadow: 0 2px 6px rgba(11, 59, 54, 0.4);
+}
+
+.dot-accidente {
+  background: #d9480f;
+}
+
+.dot-obra {
+  background: #f08c00;
+}
+
+.dot-cierre {
+  background: #1c7ed6;
+}
+
+.dot-clima {
+  background: #0ca678;
+}
+
+.dot-otro {
+  background: #7048e8;
+}
+
+.cluster-icon {
+  display: grid;
+  place-items: center;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: rgba(11, 59, 54, 0.92);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 3px 10px rgba(11, 59, 54, 0.35);
+}
+
+.cluster-icon.cluster-md {
+  background: var(--orange);
+}
+
+.cluster-icon.cluster-lg {
+  background: var(--danger);
+  font-size: 14px;
+}
+
 /* Lista de alertas cercanas: confirmar sin cazar pines en el mapa. */
 .nearby-list {
   display: grid;
@@ -479,7 +610,7 @@ img {
 
 .loc-hint {
   position: absolute;
-  top: 12px;
+  top: 58px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 900;
