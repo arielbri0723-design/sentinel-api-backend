@@ -673,6 +673,9 @@ function logoutLocal() {
   renderFilters();
   updateListButton();
 
+  // Que un enlace de alerta no quede en la barra después de salir.
+  if (location.pathname !== "/") history.replaceState(null, "", "/");
+
   setPanel(null);
   els.authForm.reset();
   els.appView.hidden = true;
