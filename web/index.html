@@ -87,6 +87,7 @@
           </label>
 
           <p id="password-hint" class="hint" hidden>Mínimo 12 caracteres.</p>
+          <p id="auth-notice" class="notice" role="status" hidden></p>
           <p id="auth-error" class="error" role="alert" hidden></p>
 
           <button id="auth-submit" class="btn primary block" type="submit">
@@ -94,12 +95,52 @@
           </button>
         </form>
 
+        <button id="auth-forgot" class="link" type="button">
+          ¿Olvidaste tu contraseña?
+        </button>
+
         <p class="disclaimer">
           Sentinel no es un servicio de emergencia. Ante un riesgo inmediato,
           llamá al 911 o al número local.
         </p>
       </div>
     </main>
+
+    <!-- Restablecer contraseña -->
+    <main id="reset-view" class="auth" hidden>
+      <div class="auth-card">
+        <header class="auth-head">
+          <img src="/icons/icon-192.png" alt="" width="56" height="56" />
+          <h1>Nueva contraseña</h1>
+          <p>Elegí una contraseña nueva para tu cuenta.</p>
+        </header>
+
+        <form id="reset-form" novalidate>
+          <label class="field">
+            <span>Contraseña nueva</span>
+            <input
+              id="reset-password"
+              name="password"
+              type="password"
+              autocomplete="new-password"
+              required
+            />
+          </label>
+
+          <p class="hint">Mínimo 12 caracteres.</p>
+          <p id="reset-error" class="error" role="alert" hidden></p>
+
+          <button id="reset-submit" class="btn primary block" type="submit">
+            Guardar contraseña
+          </button>
+        </form>
+
+        <button id="reset-cancel" class="link" type="button">
+          Volver al ingreso
+        </button>
+      </div>
+    </main>
+
 
     <!-- Aplicación -->
     <section id="app-view" class="app" hidden>

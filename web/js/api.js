@@ -6,6 +6,10 @@ import { CONFIG } from "./config.js?v=5";
 
 const TOKEN_KEY = "sentinel.session.v1";
 
+// La API renueva la sesión con el uso (30 días desde la última petición).
+// El cliente hace lo mismo con su copia local para no cerrar sesión solo.
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
 export class ApiError extends Error {
   constructor(status, message, retryAfter = null) {
     super(message);
@@ -47,6 +51,19 @@ function saveSession(tokenResponse) {
 
 export function hasSession() {
   return readSession() !== null;
+}
+
+// Estira el vencimiento local cada vez que la API confirma que la sesión vale.
+function touchSession() {
+  let data;
+  try {
+    data = JSON.parse(localStorage.getItem(TOKEN_KEY) || "null");
+  } catch {
+    return;
+  }
+  if (!data || typeof data.token !== "string") return;
+  data.expiresAt = Date.now() + SESSION_TTL_MS;
+  localStorage.setItem(TOKEN_KEY, JSON.stringify(data));
 }
 
 export function clearSession() {
@@ -110,6 +127,7 @@ async function request(path, { method = "GET", body, auth = true, signal } = {})
     throw new ApiError(response.status, message, response.headers.get("Retry-After"));
   }
 
+  if (auth && session) touchSession();
   return data;
 }
 
@@ -137,6 +155,22 @@ export function logout() {
 
 export function me() {
   return request("/auth/me");
+}
+
+export function forgotPassword(email) {
+  return request("/auth/forgot-password", {
+    method: "POST",
+    body: { email },
+    auth: false,
+  });
+}
+
+export function resetPassword(token, password) {
+  return request("/auth/reset-password", {
+    method: "POST",
+    body: { token, password },
+    auth: false,
+  });
 }
 
 export function nearby(lat, lon, radiusM, limit) {

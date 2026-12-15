@@ -56,6 +56,15 @@ services:
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:sentinel@example.com}
       PUSH_RADIUS_M: ${PUSH_RADIUS_M:-15000}
+      # Recuperación de contraseña. Sin SMTP_HOST/USER/PASSWORD el enlace no
+      # se envía y queda solo en el log de la API.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_SSL: ${SMTP_SSL:-false}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://127.0.0.1:8080}
     depends_on:
       postgres:
         condition: service_healthy

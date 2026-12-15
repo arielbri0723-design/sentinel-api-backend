@@ -39,7 +39,15 @@ const els = {
   authPassword: document.getElementById("auth-password"),
   passwordHint: document.getElementById("password-hint"),
   authError: document.getElementById("auth-error"),
+  authNotice: document.getElementById("auth-notice"),
   authSubmit: document.getElementById("auth-submit"),
+  authForgot: document.getElementById("auth-forgot"),
+  resetView: document.getElementById("reset-view"),
+  resetForm: document.getElementById("reset-form"),
+  resetPassword: document.getElementById("reset-password"),
+  resetError: document.getElementById("reset-error"),
+  resetSubmit: document.getElementById("reset-submit"),
+  resetCancel: document.getElementById("reset-cancel"),
   btnMine: document.getElementById("btn-mine"),
   btnLogout: document.getElementById("btn-logout"),
   map: document.getElementById("map"),
@@ -66,6 +74,7 @@ const state = {
   myIds: new Set(),
   confirmedIds: new Set(),
   pendingAlertId: null,
+  resetToken: null,
   selectedId: null,
   panel: null,
   creating: false,
@@ -432,16 +441,29 @@ function setTab(tab) {
   els.authPassword.autocomplete = isLogin ? "current-password" : "new-password";
   els.passwordHint.hidden = isLogin;
   hideAuthError();
+  hideNotice();
 }
 
 function showAuthError(message) {
   els.authError.textContent = message;
   els.authError.hidden = false;
+  els.authNotice.hidden = true;
 }
 
 function hideAuthError() {
   els.authError.hidden = true;
   els.authError.textContent = "";
+}
+
+function showNotice(message) {
+  els.authError.hidden = true;
+  els.authNotice.textContent = message;
+  els.authNotice.hidden = false;
+}
+
+function hideNotice() {
+  els.authNotice.hidden = true;
+  els.authNotice.textContent = "";
 }
 
 async function onAuthSubmit(event) {
@@ -482,16 +504,99 @@ async function onAuthSubmit(event) {
   }
 }
 
-function showAuth() {
+function showAuth(notice = "") {
   els.appView.hidden = true;
+  els.resetView.hidden = true;
   els.authView.hidden = false;
   els.boot.hidden = true;
   setPanel(null);
   setTab("login");
+  hideAuthError();
+  if (notice) showNotice(notice);
+  else hideNotice();
+}
+
+// ---------- Recuperación de contraseña ----------
+
+function resetTokenFromUrl() {
+  if (window.location.pathname !== "/restablecer") return null;
+  const token = new URLSearchParams(window.location.search).get("token");
+  return token && token.length >= 16 ? token : null;
+}
+
+function showReset(token) {
+  state.resetToken = token;
+  els.appView.hidden = true;
+  els.authView.hidden = true;
+  els.boot.hidden = true;
+  els.resetView.hidden = false;
+  els.resetForm.reset();
+  els.resetError.hidden = true;
+  els.resetError.textContent = "";
+  els.resetPassword.focus();
+}
+
+async function onForgot(event) {
+  event?.preventDefault();
+  hideAuthError();
+  hideNotice();
+
+  const email = els.authEmail.value.trim();
+  if (!email) {
+    showAuthError("Escribí tu email para mandarte el enlace.");
+    els.authEmail.focus();
+    return;
+  }
+
+  setBusy(els.authForgot, true, "Enviando…");
+  try {
+    await api.forgotPassword(email);
+    showNotice(
+      "Si ese email está registrado, te llega un enlace en unos minutos. Revisá también el correo no deseado.",
+    );
+  } catch (error) {
+    showAuthError(messageFor(error));
+  } finally {
+    setBusy(els.authForgot, false);
+  }
+}
+
+async function onResetSubmit(event) {
+  event.preventDefault();
+  els.resetError.hidden = true;
+  els.resetError.textContent = "";
+
+  const password = els.resetPassword.value;
+  if (password.length < 12) {
+    els.resetError.textContent = "La contraseña debe tener al menos 12 caracteres.";
+    els.resetError.hidden = false;
+    return;
+  }
+  if (!state.resetToken) {
+    els.resetError.textContent = "El enlace no es válido. Pedí uno nuevo.";
+    els.resetError.hidden = false;
+    return;
+  }
+
+  setBusy(els.resetSubmit, true, "Guardando…");
+  try {
+    await api.resetPassword(state.resetToken, password);
+    api.clearSession();
+    // El token ya no sirve: no dejarlo en la barra de direcciones ni en el historial.
+    window.history.replaceState(null, "", "/");
+    state.resetToken = null;
+    showAuth("Contraseña actualizada. Entrá con tu clave nueva.");
+  } catch (error) {
+    els.resetError.textContent = messageFor(error);
+    els.resetError.hidden = false;
+  } finally {
+    setBusy(els.resetSubmit, false);
+  }
 }
 
 function showApp() {
   els.authView.hidden = true;
+  els.resetView.hidden = true;
   els.appView.hidden = false;
   els.boot.hidden = true;
 
@@ -1304,6 +1409,13 @@ function wire() {
   els.tabLogin.addEventListener("click", () => setTab("login"));
   els.tabRegister.addEventListener("click", () => setTab("register"));
   els.authForm.addEventListener("submit", onAuthSubmit);
+  els.authForgot.addEventListener("click", onForgot);
+  els.resetForm.addEventListener("submit", onResetSubmit);
+  els.resetCancel.addEventListener("click", () => {
+    window.history.replaceState(null, "", "/");
+    state.resetToken = null;
+    showAuth();
+  });
 
   els.btnMine.addEventListener("click", openMine);
   els.btnLogout.addEventListener("click", logout);
@@ -1352,6 +1464,20 @@ function registerServiceWorker() {
 async function init() {
   wire();
   registerServiceWorker();
+
+  // El enlace de recuperación manda: no se intenta abrir la app ni un alerta.
+  const resetToken = resetTokenFromUrl();
+  if (resetToken) {
+    showReset(resetToken);
+    els.boot.hidden = true;
+    return;
+  }
+  if (window.location.pathname === "/restablecer") {
+    showAuth("El enlace no es válido o venció. Pedí uno nuevo.");
+    els.boot.hidden = true;
+    return;
+  }
+
   state.pendingAlertId = deepLinkAlertId();
 
   try {

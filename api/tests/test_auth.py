@@ -10,6 +10,7 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
+from app import sessions
 from app.main import app
 from app.ratelimit import reset_rate_limits
 
@@ -73,7 +74,7 @@ def test_login_correcto_devuelve_token(cliente: TestClient):
     assert respuesta.status_code == 200
     cuerpo = respuesta.json()
     assert cuerpo["token_type"] == "bearer"
-    assert cuerpo["expires_in"] == 60 * 60 * 24 * 7
+    assert cuerpo["expires_in"] == sessions.SESSION_TTL_SECONDS
     assert len(cuerpo["access_token"]) >= 43
     assert "password_hash" not in cuerpo
 

@@ -164,6 +164,9 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         # protegiendo contra fuerza bruta.
         "/auth/login": (60, 900),
         "/auth/register": (60, 900),
+        # La recuperación manda correos: un cupo por IP más bajo que el login.
+        "/auth/forgot-password": (10, 900),
+        "/auth/reset-password": (20, 900),
         "/push/test": (5, 60),
     }
     DEFAULT: ClassVar[tuple[int, int]] = (120, 60)

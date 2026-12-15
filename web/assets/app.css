@@ -276,6 +276,15 @@ img {
   color: var(--muted);
 }
 
+.notice {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #eef7f1;
+  color: var(--teal-700);
+  font-size: 14px;
+}
+
 .error {
   margin: 0 0 12px;
   padding: 10px 12px;
@@ -283,6 +292,25 @@ img {
   background: #fff0ee;
   color: var(--danger);
   font-size: 14px;
+}
+
+.link {
+  display: block;
+  width: 100%;
+  margin: 12px 0 0;
+  padding: 4px;
+  border: 0;
+  background: none;
+  color: var(--teal-700);
+  font: inherit;
+  font-size: 14px;
+  text-align: center;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.link:hover {
+  color: var(--ink);
 }
 
 .disclaimer {

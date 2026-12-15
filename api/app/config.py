@@ -23,6 +23,19 @@ class Settings(BaseSettings):
     # Los avisos llegan a suscriptores dentro de este radio. Una suscripción
     # sin ubicación recibe todos (el piloto cubre una sola zona).
     push_radius_m: int = Field(default=15000, ge=100, le=100_000)
+    # Recuperación de contraseña por email. Sin SMTP configurado el enlace se
+    # escribe en el log (útil en desarrollo) y no se envía nada.
+    smtp_host: str = ""
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    # 465 usa TLS desde el primer byte; 587 empieza en claro y negocia STARTTLS.
+    smtp_ssl: bool = False
+    # Base pública para armar los enlaces de los correos. Tiene que ser la URL
+    # que abre el probador, no la interna del contenedor.
+    public_base_url: str = "http://127.0.0.1:8080"
+
 
 
 @lru_cache
