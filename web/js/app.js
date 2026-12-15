@@ -34,6 +34,12 @@ const REPORT_REASONS = [
 const KIND_FILTER_KEY = "sentinel.kindFilter.v1";
 const ALL_KINDS = "todas";
 
+// Enlace para la camada nueva de probadores: misma app, distinta entrada.
+// Así se puede compartir un link "nuevo" sin tocar la URL ni la PWA instalada.
+const NEWCOMER_PATH = "/nuevos";
+const WELCOME_NOTICE =
+  "Bienvenido al piloto de Sentinel. Creá tu cuenta con tu correo y una clave de 12 caracteres o más; después aceptá la ubicación y las notificaciones.";
+
 function knownKind(kind) {
   return Object.prototype.hasOwnProperty.call(KIND_LABELS, kind);
 }
@@ -1594,6 +1600,18 @@ function registerServiceWorker() {
   });
 }
 
+function isNewcomerLink() {
+  return location.pathname.replace(/\/+$/, "") === NEWCOMER_PATH;
+}
+
+// En /nuevos conviene arrancar en "Crear cuenta", no en "Entrar".
+function showEntry() {
+  showAuth();
+  if (!isNewcomerLink()) return;
+  setTab("register");
+  showNotice(WELCOME_NOTICE);
+}
+
 async function init() {
   wire();
   registerServiceWorker();
@@ -1618,11 +1636,11 @@ async function init() {
       state.user = await api.me();
       showApp();
     } else {
-      showAuth();
+      showEntry();
     }
   } catch {
     api.clearSession();
-    showAuth();
+    showEntry();
   } finally {
     els.boot.hidden = true;
   }

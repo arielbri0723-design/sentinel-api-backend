@@ -37,7 +37,7 @@
 		@manifest path /manifest.webmanifest
 		header @manifest Content-Type "application/manifest+json"
 		# El shell se revalida: un deploy nuevo no debe quedar tapado por el caché.
-		@revalidate path / /index.html /a/* /restablecer /sw.js /manifest.webmanifest /js/* /assets/* /vendor/*
+		@revalidate path / /index.html /a/* /restablecer /nuevos /sw.js /manifest.webmanifest /js/* /assets/* /vendor/*
 		header @revalidate Cache-Control "no-cache"
 		try_files {path} /index.html
 		file_server
