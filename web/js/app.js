@@ -1,5 +1,5 @@
-import * as api from "./api.js?v=6";
-import { CONFIG } from "./config.js?v=6";
+import * as api from "./api.js?v=7";
+import { CONFIG } from "./config.js?v=7";
 import {
   KIND_COLORS,
   KIND_LABELS,
@@ -11,7 +11,7 @@ import {
   renderAlerts,
   setDraft,
   setUserMarker,
-} from "./map.js?v=6";
+} from "./map.js?v=7";
 
 const CFG = CONFIG;
 
@@ -91,6 +91,8 @@ const state = {
   myIds: new Set(),
   confirmedIds: new Set(),
   pendingAlertId: null,
+  pendingPushClick: false,
+  appOpenTracked: false,
   resetToken: null,
   selectedId: null,
   panel: null,
@@ -166,6 +168,32 @@ function formatRadius(meters) {
 function formatDistance(meters) {
   if (typeof meters !== "number") return "—";
   return meters < 1000 ? `${Math.round(meters)} m` : `${(meters / 1000).toFixed(1)} km`;
+}
+
+// ---------- Piloto medido ----------
+// Solo se registra el hecho (abrió la app, vio una alerta, tocó un push): sin
+// datos personales extra. Si el evento falla, la app sigue funcionando igual.
+
+function trackAppOpen() {
+  if (state.appOpenTracked) return;
+  state.appOpenTracked = true;
+  api.recordEvent("app_open").catch(() => {});
+}
+
+function recordPushClickOnce() {
+  if (!state.pendingPushClick) return;
+  state.pendingPushClick = false;
+  api.recordEvent("push_click").catch(() => {});
+  // Sacar la marca de la barra de direcciones para que un refresco no cuente doble.
+  const url = new URL(location.href);
+  if (url.searchParams.get("from") === "push") {
+    url.searchParams.delete("from");
+    history.replaceState(null, "", url.pathname + url.search + url.hash);
+  }
+}
+
+function trackAlertView(id) {
+  api.recordEvent("alert_view", id).catch(() => {});
 }
 
 // ---------- Enlaces directos y compartir ----------
@@ -619,6 +647,9 @@ function showApp() {
   els.appView.hidden = false;
   els.boot.hidden = true;
 
+  trackAppOpen();
+  recordPushClickOnce();
+
   if (!state.controller) {
     try {
       state.controller = createMapController(els.map);
@@ -663,6 +694,8 @@ async function startWithDeepLink(id) {
 function logoutLocal() {
   api.clearSession();
   state.user = null;
+  // Si otra cuenta inicia sesión en la misma pestaña, su apertura también se mide.
+  state.appOpenTracked = false;
   state.position = null;
   state.alerts = [];
   state.mine = [];
@@ -955,6 +988,7 @@ async function openDetail(id, { focus = false } = {}) {
     } else {
       state.confirmedIds.delete(id);
     }
+    trackAlertView(id);
     // El enlace del detalle queda en la barra: se puede copiar y compartir.
     history.replaceState(null, "", `/a/${id}`);
     if (focus) {
@@ -1630,6 +1664,8 @@ async function init() {
   }
 
   state.pendingAlertId = deepLinkAlertId();
+  state.pendingPushClick =
+    new URLSearchParams(location.search).get("from") === "push";
 
   try {
     if (api.hasSession()) {

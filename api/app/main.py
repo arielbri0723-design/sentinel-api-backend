@@ -3,7 +3,7 @@ import logging
 from fastapi import FastAPI
 
 from .ratelimit import RateLimitMiddleware
-from .routers import alerts, auth, health, push
+from .routers import alerts, auth, events, health, push
 
 # Sin configuración, los `logger.info` de los servicios (por ejemplo el
 # resultado de cada envío push) no aparecen en `docker logs`.
@@ -40,3 +40,4 @@ app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(alerts.router)
 app.include_router(push.router)
+app.include_router(events.router)

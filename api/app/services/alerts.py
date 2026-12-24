@@ -22,6 +22,7 @@ from ..models.alert import Alert
 from ..models.alert_confirmation import AlertConfirmation
 from ..models.alert_report import AlertReport
 from ..schemas.alert import AlertCreate, EstadoAlerta
+from . import events as events_service
 
 DEDUP_RADIO_M = 100
 DEDUP_VENTANA_MIN = 30
@@ -158,6 +159,7 @@ def crear_alerta(
     # flush trae id y created_at generados por la base sin salir de la
     # transacción donde RLS tiene el usuario fijado.
     session.flush()
+    events_service.registrar_evento(session, usuario_id, "alert_publish")
     session.commit()
     return AlertaUbicada(alerta, datos.latitude, datos.longitude)
 
@@ -369,7 +371,7 @@ def confirmar_alerta(
         return False
 
     try:
-        session.execute(
+        resultado = session.execute(
             pg_insert(AlertConfirmation)
             .values(alert_id=alerta_id, user_id=usuario_id)
             .on_conflict_do_nothing(
@@ -378,7 +380,12 @@ def confirmar_alerta(
                     AlertConfirmation.user_id,
                 ]
             )
+            .returning(AlertConfirmation.alert_id)
         )
+        # Repetir la confirmación es idempotente y no es una nueva señal:
+        # solo se mide el alta real (RETURNING vacío si ya existía).
+        if resultado.first() is not None:
+            events_service.registrar_evento(session, usuario_id, "confirm")
         session.commit()
     except DBAPIError:
         # La alerta pudo vencer o cerrarse entre la lectura y el INSERT:
@@ -425,7 +432,7 @@ def reportar_alerta(
         return False
 
     try:
-        session.execute(
+        resultado = session.execute(
             pg_insert(AlertReport)
             .values(
                 alert_id=alerta_id,
@@ -436,7 +443,11 @@ def reportar_alerta(
             .on_conflict_do_nothing(
                 index_elements=[AlertReport.alert_id, AlertReport.user_id]
             )
+            .returning(AlertReport.alert_id)
         )
+        # Repetir el reporte no lo duplica ni suma otro evento.
+        if resultado.first() is not None:
+            events_service.registrar_evento(session, usuario_id, "report")
         session.commit()
     except DBAPIError:
         # La alerta pudo vencer o cerrarse entre la lectura y el INSERT:

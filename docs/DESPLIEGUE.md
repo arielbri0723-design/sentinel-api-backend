@@ -158,7 +158,7 @@ curl -s "https://<dominio>/manifest.webmanifest" | head
 
 En el navegador, la app debe cargar sin errores en consola, mostrar los tiles,
 permitir instalar la PWA y sobrevivir a un recargado sin conexión (shell). El
-service worker nunca cachea `/auth`, `/alerts`, `/push`, `/health` ni los tiles.
+service worker nunca cachea `/auth`, `/alerts`, `/push`, `/events`, `/health` ni los tiles.
 
 Con dos cuentas, activá la campana en una y publicá una alerta desde la otra
 dentro del radio (`PUSH_RADIUS_M`, 15 km por defecto): debe aparecer la

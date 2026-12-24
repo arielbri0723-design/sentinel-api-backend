@@ -23,6 +23,7 @@ from ..database import SessionLocal
 from ..models.push_subscription import PushSubscription
 from ..models.user import User
 from ..schemas.push import PushSubscriptionCreate
+from . import events as events_service
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +73,12 @@ def guardar_suscripcion(
         actualizacion["latitude"] = datos.latitude
         actualizacion["longitude"] = datos.longitude
 
+    existente = session.scalar(
+        select(PushSubscription.id).where(
+            PushSubscription.user_id == usuario_id,
+            PushSubscription.endpoint == datos.endpoint,
+        )
+    )
     session.execute(
         pg_insert(PushSubscription)
         .values(
@@ -88,6 +95,10 @@ def guardar_suscripcion(
             set_=actualizacion,
         )
     )
+    # Solo el alta de una suscripción nueva es una señal de activación; la
+    # resincronización de la zona que hace la app al abrir no suma eventos.
+    if existente is None:
+        events_service.registrar_evento(session, usuario_id, "push_subscribe")
     session.commit()
 
 

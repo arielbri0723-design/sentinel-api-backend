@@ -303,7 +303,7 @@ chmod 600 .env
 ```
 
 - `deploy/docker-compose.prod.yml` agrega Caddy y los ajustes de producción.
-- Caddy sirve la PWA en la raíz del dominio y hace proxy de `/auth`, `/alerts`, `/push` y `/health` a la API, todo en el mismo origen.
+- Caddy sirve la PWA en la raíz del dominio y hace proxy de `/auth`, `/alerts`, `/push`, `/events` y `/health` a la API, todo en el mismo origen.
 - `scripts/backup.sh` genera un dump verificable; `scripts/restore.sh` lo prueba en una base descartable.
 - `scripts/deploy.sh` hace backup previo, aplica migraciones y espera los healthchecks.
 - `/ready` queda bloqueado desde internet; el monitoreo externo usa `/health`.

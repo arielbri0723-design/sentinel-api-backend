@@ -1,15 +1,15 @@
 // Cachea el shell de la app para que abra sin conexión.
 // La API y los tiles del mapa nunca se cachean.
-const VERSION = "sentinel-v6";
+const VERSION = "sentinel-v7";
 
 const APP_SHELL = [
   "/",
   "/index.html",
-  "/assets/app.css?v=6",
-  "/js/app.js?v=6",
-  "/js/api.js?v=6",
-  "/js/config.js?v=6",
-  "/js/map.js?v=6",
+  "/assets/app.css?v=7",
+  "/js/app.js?v=7",
+  "/js/api.js?v=7",
+  "/js/config.js?v=7",
+  "/js/map.js?v=7",
   "/vendor/leaflet/leaflet.js",
   "/vendor/leaflet/leaflet.css",
   "/vendor/leaflet/images/marker-icon.png",
@@ -51,7 +51,8 @@ function isApi(pathname) {
     pathname === "/push" ||
     pathname.startsWith("/push/") ||
     pathname === "/auth" ||
-    pathname.startsWith("/auth/")
+    pathname.startsWith("/auth/") ||
+    pathname === "/events"
   );
 }
 
@@ -134,6 +135,8 @@ self.addEventListener("notificationclick", (event) => {
     self.location.origin,
   );
   if (target.origin !== self.location.origin) target.href = "/";
+  // Marca para que la app registre el toque en la notificación (piloto medido).
+  target.searchParams.set("from", "push");
 
   event.waitUntil(
     (async () => {

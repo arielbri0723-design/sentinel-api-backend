@@ -2,7 +2,7 @@
 // La sesión es un token Bearer: se guarda en localStorage con vencimiento y se
 // borra ante un 401. En producción todo comparte origen, así que no hay CORS.
 
-import { CONFIG } from "./config.js?v=6";
+import { CONFIG } from "./config.js?v=7";
 
 const TOKEN_KEY = "sentinel.session.v1";
 
@@ -258,4 +258,10 @@ export function unsubscribePush(endpoint) {
 
 export function testPush() {
   return request("/push/test", { method: "POST" });
+}
+
+// Eventos del piloto medido: la API decide qué se registra y con qué hora.
+export function recordEvent(type, alertId = null) {
+  const body = alertId ? { type, alert_id: alertId } : { type };
+  return request("/events", { method: "POST", body });
 }

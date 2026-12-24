@@ -267,6 +267,112 @@ def test_la_tabla_de_push_tiene_rls(test_engine: Engine) -> None:
     assert politica_select.lstrip("(").startswith("user_id =")
 
 
+def test_la_tabla_de_eventos_del_piloto_es_append_only(
+    test_engine: Engine,
+) -> None:
+    command.upgrade(_config(), "head")
+
+    inspector = inspect(test_engine)
+    assert inspector.has_table("pilot_events")
+    columnas = {
+        columna["name"] for columna in inspector.get_columns("pilot_events")
+    }
+    assert columnas == {"id", "user_id", "event_type", "alert_id", "created_at"}
+    indices = {
+        indice["name"] for indice in inspector.get_indexes("pilot_events")
+    }
+    assert {
+        "ix_pilot_events_user_created",
+        "ix_pilot_events_type_created",
+        "ix_pilot_events_created_at",
+        "ix_pilot_events_alert_id",
+    } <= indices
+    checks = {
+        check["name"]
+        for check in inspector.get_check_constraints("pilot_events")
+    }
+    assert "ck_pilot_events_type" in checks
+
+    with test_engine.connect() as connection:
+        rls, forzada = connection.execute(
+            text(
+                "SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
+                "WHERE relname = 'pilot_events'"
+            )
+        ).one()
+        politicas = connection.execute(
+            text(
+                "SELECT count(*) FROM pg_policies "
+                "WHERE tablename = 'pilot_events'"
+            )
+        ).scalar_one()
+        privilegios = {
+            fila[0]
+            for fila in connection.execute(
+                text(
+                    "SELECT privilege_type FROM "
+                    "information_schema.role_table_grants "
+                    "WHERE grantee = 'sentinel_app' "
+                    "AND table_name = 'pilot_events'"
+                )
+            )
+        }
+
+    assert rls is True
+    assert forzada is True
+    assert politicas == 2
+    # Append-only: la API solo lee e inserta; nunca actualiza ni borra.
+    assert privilegios == {"SELECT", "INSERT"}
+
+
+def test_la_migracion_marca_cuentas_de_prueba_como_internas(
+    test_engine: Engine,
+) -> None:
+    config = _config()
+    command.upgrade(config, "head")
+    command.downgrade(config, "0008_push_suscripciones")
+
+    with test_engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO users (email, password_hash) VALUES "
+                "('demo-migracion@example.com', 'h'), "
+                "('persona-migracion@ejemplo.com', 'h'), "
+                "('real-migracion@gmail.com', 'h')"
+            )
+        )
+
+    command.upgrade(config, "head")
+
+    with test_engine.connect() as connection:
+        marcas = dict(
+            connection.execute(
+                text(
+                    "SELECT email, is_internal FROM users "
+                    "WHERE email LIKE '%-migracion@%'"
+                )
+            ).all()
+        )
+        ultima = connection.execute(
+            text(
+                "SELECT last_seen_at FROM users "
+                "WHERE email = 'real-migracion@gmail.com'"
+            )
+        ).scalar_one()
+
+    assert marcas == {
+        "demo-migracion@example.com": True,
+        "persona-migracion@ejemplo.com": True,
+        "real-migracion@gmail.com": False,
+    }
+    assert ultima is None
+
+    with test_engine.begin() as connection:
+        connection.execute(
+            text("DELETE FROM users WHERE email LIKE '%-migracion@%'")
+        )
+
+
 def test_las_migraciones_suben_y_bajan(test_engine: Engine) -> None:
     config = _config()
 
@@ -277,8 +383,18 @@ def test_las_migraciones_suben_y_bajan(test_engine: Engine) -> None:
 
     inspector = inspect(test_engine)
     assert inspector.has_table("users")
-    columnas = {columna["name"] for columna in inspector.get_columns("users")}
-    assert columnas == {"id", "email", "password_hash", "created_at", "is_active"}
+    columnas = {
+        columna["name"] for columna in inspector.get_columns("users")
+    }
+    assert columnas == {
+        "id",
+        "email",
+        "password_hash",
+        "created_at",
+        "is_active",
+        "is_internal",
+        "last_seen_at",
+    }
     unicas = inspector.get_unique_constraints("users")
     assert any(item["column_names"] == ["email"] for item in unicas)
     checks = inspector.get_check_constraints("users")

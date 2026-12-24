@@ -134,6 +134,11 @@ def main() -> int:
             errors,
         )
         check("'unsafe-eval'" not in text, f"{name}: CSP permite unsafe-eval", errors)
+        check(
+            re.search(r"@api path[^\n]*/events(?:\s|$)", text) is not None,
+            f"{name}: el proxy de la API no incluye /events",
+            errors,
+        )
 
     # --- JS: sin eval ni Function, que la CSP bloquearía ---
     for script in sorted(WEB.rglob("*.js")):
