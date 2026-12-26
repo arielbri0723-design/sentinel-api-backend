@@ -1,17 +1,20 @@
-import * as api from "./api.js?v=7";
-import { CONFIG } from "./config.js?v=7";
+import * as api from "./api.js?v=8";
+import { CONFIG } from "./config.js?v=8";
 import {
   KIND_COLORS,
   KIND_LABELS,
   centerOf,
   clearAlerts,
+  clearCoverage,
   clearDraft,
   createMapController,
   focusOn,
   renderAlerts,
   setDraft,
+  setSearchCoverage,
+  setSelectedAlert,
   setUserMarker,
-} from "./map.js?v=7";
+} from "./map.js?v=8";
 
 const CFG = CONFIG;
 
@@ -73,7 +76,11 @@ const els = {
   btnList: document.getElementById("btn-list"),
   btnCreate: document.getElementById("btn-create"),
   btnSearchArea: document.getElementById("btn-search-area"),
+  mapStatus: document.getElementById("map-status"),
   locHint: document.getElementById("loc-hint"),
+  locHintText: document.getElementById("loc-hint-text"),
+  locRetry: document.getElementById("loc-retry"),
+  offlineNote: document.getElementById("offline-note"),
   panel: document.getElementById("panel"),
   panelTitle: document.getElementById("panel-title"),
   panelClose: document.getElementById("panel-close"),
@@ -95,6 +102,11 @@ const state = {
   appOpenTracked: false,
   resetToken: null,
   selectedId: null,
+  nearbySeq: 0,
+  searchTimer: null,
+  locationError: null,
+  tileOffline: false,
+  tileErrorTimer: null,
   panel: null,
   creating: false,
   createLocation: null,
@@ -168,6 +180,92 @@ function formatRadius(meters) {
 function formatDistance(meters) {
   if (typeof meters !== "number") return "—";
   return meters < 1000 ? `${Math.round(meters)} m` : `${(meters / 1000).toFixed(1)} km`;
+}
+
+// ---------- Avisos del mapa ----------
+
+function setMapStatus(message) {
+  if (!els.mapStatus) return;
+  if (!message) {
+    els.mapStatus.hidden = true;
+    els.mapStatus.textContent = "";
+    return;
+  }
+  els.mapStatus.textContent = message;
+  els.mapStatus.hidden = false;
+}
+
+function showLocHint(text, { retry = false } = {}) {
+  if (!els.locHint) return;
+  if (els.locHintText) els.locHintText.textContent = text;
+  if (els.locRetry) els.locRetry.hidden = !retry;
+  els.locHint.hidden = false;
+}
+
+function hideLocHint() {
+  if (!els.locHint) return;
+  els.locHint.hidden = true;
+  if (els.locRetry) els.locRetry.hidden = true;
+}
+
+function locationFailureMessage(error) {
+  if (error && error.code === 1) {
+    return "Ubicación bloqueada. Habilitala en el navegador o tocá «Reintentar».";
+  }
+  if (error && error.code === 3) {
+    return "La ubicación tardó demasiado. Tocá «Reintentar» o movete por el mapa.";
+  }
+  return "No pudimos ubicarte. Tocá «Reintentar» o movete por el mapa.";
+}
+
+function refreshOfflineNotice() {
+  if (!els.offlineNote) return;
+  if (!navigator.onLine) {
+    els.offlineNote.textContent =
+      "Sin conexión: el mapa puede no cargar, pero la lista sigue disponible.";
+    els.offlineNote.hidden = false;
+    return;
+  }
+  if (state.tileOffline) {
+    els.offlineNote.textContent =
+      "El mapa no pudo cargar. La lista de alertas sigue disponible.";
+    els.offlineNote.hidden = false;
+    return;
+  }
+  els.offlineNote.hidden = true;
+}
+
+function nearbyRadiusLabel() {
+  const km = CFG.nearbyRadiusM / 1000;
+  return `${Number.isInteger(km) ? km : km.toFixed(1)} km`;
+}
+
+function updateMapStatus() {
+  const total = state.alerts.length;
+  const visible = visibleAlerts().length;
+  const radius = nearbyRadiusLabel();
+  if (!total) {
+    setMapStatus(`No hay alertas en ${radius} a la redonda`);
+    return;
+  }
+  if (visible === total) {
+    const word = total === 1 ? "alerta" : "alertas";
+    setMapStatus(`Mostrando ${total} ${word} en ${radius} a la redonda`);
+    return;
+  }
+  setMapStatus(
+    `Mostrando ${visible} de ${total} alertas en ${radius} a la redonda`,
+  );
+}
+
+function drawAlerts() {
+  if (!state.controller) return;
+  renderAlerts(
+    state.controller,
+    visibleAlerts(),
+    (id) => openDetail(id),
+    { myIds: state.myIds, selectedId: state.selectedId },
+  );
 }
 
 // ---------- Piloto medido ----------
@@ -654,11 +752,30 @@ function showApp() {
     try {
       state.controller = createMapController(els.map);
       state.controller.map.on("click", onMapClick);
-      // Al arrastrar el mapa aparece el botón para cargar las alertas de la zona
-      // visible, aunque el usuario esté lejos.
-      state.controller.map.on("dragend", () => {
-        els.btnSearchArea.hidden = false;
-      });
+      // Al mover o acercar el mapa se recargan las alertas de la nueva zona
+      // con un pequeño retraso; los movimientos programáticos se ignoran.
+      state.controller.map.on("moveend", onMapMoveEnd);
+      const tiles = state.controller.tileLayer;
+      if (tiles) {
+        tiles.on("tileerror", () => {
+          if (state.tileErrorTimer) return;
+          state.tileErrorTimer = setTimeout(() => {
+            state.tileErrorTimer = null;
+            state.tileOffline = true;
+            refreshOfflineNotice();
+          }, 1200);
+        });
+        tiles.on("tileload", () => {
+          if (state.tileErrorTimer) {
+            clearTimeout(state.tileErrorTimer);
+            state.tileErrorTimer = null;
+          }
+          if (state.tileOffline) {
+            state.tileOffline = false;
+            refreshOfflineNotice();
+          }
+        });
+      }
     } catch (error) {
       console.error(error);
       toast("No pudimos cargar el mapa. Recargá la página.", "error");
@@ -702,15 +819,24 @@ function logoutLocal() {
   state.myIds = new Set();
   state.confirmedIds = new Set();
   state.selectedId = null;
+  state.locationError = null;
+  state.nearbySeq += 1;
+  clearTimeout(state.searchTimer);
+  state.searchTimer = null;
 
   if (state.controller) {
     clearAlerts(state.controller);
+    setSelectedAlert(state.controller, null);
+    clearCoverage(state.controller);
     state.controller.userLayer.clearLayers();
     clearDraft(state.controller);
   }
   state.createMarker = null;
   renderFilters();
   updateListButton();
+  els.btnSearchArea.hidden = true;
+  setMapStatus("");
+  hideLocHint();
 
   // Que un enlace de alerta no quede en la barra después de salir.
   if (location.pathname !== "/") history.replaceState(null, "", "/");
@@ -831,18 +957,34 @@ function setKindFilter(value) {
   saveKindFilter(value);
   renderFilters();
   updateListButton();
-  if (state.controller) {
-    renderAlerts(state.controller, visibleAlerts(), (id) => openDetail(id));
-  }
+  drawAlerts();
+  updateMapStatus();
   if (state.panel === "list") renderList();
 }
 
 // ---------- Ubicación y alertas cercanas ----------
 
+function onMapMoveEnd() {
+  const controller = state.controller;
+  if (!controller) return;
+  if (Date.now() < (controller.quietUntil || 0)) return;
+  if (state.panel === "create" || state.creating) return;
+
+  clearTimeout(state.searchTimer);
+  els.btnSearchArea.hidden = true;
+  setMapStatus("Buscando alertas en esta zona…");
+  state.searchTimer = setTimeout(() => {
+    state.searchTimer = null;
+    if (!state.controller) return;
+    const [lat, lon] = centerOf(state.controller);
+    loadNearbyAt(lat, lon, { auto: true });
+  }, 650);
+}
 
 function requestLocation({ silent = false } = {}) {
   return new Promise((resolve) => {
     if (!navigator.geolocation) {
+      state.locationError = { code: 0 };
       if (!silent) {
         toast("Este dispositivo no permite ubicación. Tocá el mapa.", "info");
       }
@@ -852,6 +994,7 @@ function requestLocation({ silent = false } = {}) {
 
     navigator.geolocation.getCurrentPosition(
       (position) => {
+        state.locationError = null;
         const lat = position.coords.latitude;
         const lon = position.coords.longitude;
         state.position = [lat, lon];
@@ -861,7 +1004,8 @@ function requestLocation({ silent = false } = {}) {
         }
         resolve(state.position);
       },
-      () => {
+      (error) => {
+        state.locationError = error || { code: 0 };
         if (!silent) {
           toast(
             "No pudimos obtener tu ubicación. Tocá el mapa para elegir un punto.",
@@ -875,23 +1019,63 @@ function requestLocation({ silent = false } = {}) {
   });
 }
 
+async function locateUser() {
+  if (!navigator.geolocation) {
+    state.locationError = { code: 0 };
+    showLocHint(locationFailureMessage(state.locationError), { retry: false });
+    return;
+  }
+
+  setBusy(els.btnLocate, true);
+  clearTimeout(state.searchTimer);
+  state.searchTimer = null;
+  els.btnSearchArea.hidden = true;
+  showLocHint("Buscando tu ubicación…");
+
+  const position = await requestLocation({ silent: true });
+  setBusy(els.btnLocate, false);
+  if (!position) {
+    showLocHint(locationFailureMessage(state.locationError), { retry: true });
+    return;
+  }
+
+  hideLocHint();
+  if (state.controller) {
+    focusOn(state.controller, position[0], position[1], 16);
+    await loadNearbyAt(position[0], position[1]);
+  }
+  syncPushLocation(position);
+}
+
 async function loadNearbyAt(lat, lon, { focus = false, zoom } = {}) {
+  const seq = ++state.nearbySeq;
+  els.btnSearchArea.hidden = true;
+  setMapStatus("Buscando alertas en esta zona…");
   try {
-    state.alerts = await api.nearby(
+    const alerts = await api.nearby(
       lat,
       lon,
       CFG.nearbyRadiusM,
       CFG.nearbyLimit,
     );
+    if (seq !== state.nearbySeq) return true;
+    state.alerts = alerts;
     updateListButton();
     renderFilters();
     if (state.panel === "list") renderList();
     if (state.controller) {
-      renderAlerts(state.controller, visibleAlerts(), (id) => openDetail(id));
       if (focus) focusOn(state.controller, lat, lon, zoom);
+      drawAlerts();
+      setSearchCoverage(state.controller, lat, lon, CFG.nearbyRadiusM);
     }
+    updateMapStatus();
+    return true;
   } catch (error) {
+    if (seq !== state.nearbySeq) return false;
     handleError(error);
+    setMapStatus("No se pudieron cargar las alertas de esta zona.");
+    els.btnSearchArea.hidden = false;
+    return false;
   }
 }
 
@@ -901,13 +1085,19 @@ async function refreshNearby() {
   const [lat, lon] = state.controller
     ? centerOf(state.controller)
     : CFG.defaultCenter;
-  await loadNearbyAt(lat, lon);
+  return loadNearbyAt(lat, lon);
 }
 
 async function loadMine() {
   try {
-    state.mine = await api.mine(null, 100, 0);
-    state.myIds = new Set(state.mine.map((alert) => alert.id));
+    const mine = await api.mine(null, 100, 0);
+    state.mine = mine;
+    const nextIds = new Set(mine.map((alert) => alert.id));
+    const changed =
+      nextIds.size !== state.myIds.size ||
+      [...nextIds].some((id) => !state.myIds.has(id));
+    state.myIds = nextIds;
+    if (changed && state.controller && state.alerts.length) drawAlerts();
   } catch (error) {
     handleError(error);
   }
@@ -923,13 +1113,11 @@ async function loadInitial() {
 
   const position = await requestLocation({ silent: true });
   if (position) {
-    els.locHint.hidden = true;
+    hideLocHint();
     await loadNearbyAt(position[0], position[1], { focus: true, zoom: 15 });
     syncPushLocation(position);
   } else {
-    els.locHint.textContent =
-      "No pudimos ubicarte. Mové el mapa y tocá «Buscar en esta zona».";
-    els.locHint.hidden = false;
+    showLocHint(locationFailureMessage(state.locationError), { retry: true });
   }
 }
 
@@ -944,13 +1132,18 @@ function setPanel(kind) {
     history.replaceState(null, "", "/");
   }
 
+  if (kind !== "detail") {
+    state.selectedId = null;
+    if (state.controller) setSelectedAlert(state.controller, null);
+  }
+
   if (!kind) {
     els.panel.hidden = true;
     state.creating = false;
     state.createCoordsEl = null;
     if (state.controller) clearDraft(state.controller);
     state.createMarker = null;
-    els.locHint.hidden = true;
+    hideLocHint();
     return;
   }
 
@@ -962,7 +1155,7 @@ function setPanel(kind) {
     state.createCoordsEl = null;
     if (state.controller) clearDraft(state.controller);
     state.createMarker = null;
-    els.locHint.hidden = true;
+    hideLocHint();
   }
 }
 
@@ -977,6 +1170,7 @@ function onMapClick(event) {
 async function openDetail(id, { focus = false } = {}) {
   state.selectedId = id;
   setPanel("detail");
+  if (state.controller) setSelectedAlert(state.controller, id);
   els.panelTitle.textContent = "Detalle";
   els.panelBody.replaceChildren(spinner());
 
@@ -1000,8 +1194,9 @@ async function openDetail(id, { focus = false } = {}) {
       if (state.selectedId !== id) return false;
     } else if (state.controller) {
       // Abierta desde la lista o «Mis alertas»: llevar el mapa al pin sin
-      // alejar demasiado lo que el usuario ya estaba mirando.
-      const zoom = Math.max(state.controller.map.getZoom(), 15);
+      // alejar demasiado lo que el usuario ya estaba mirando. A zoom 16 se
+      // desactiva el agrupado y el pin resaltado queda visible.
+      const zoom = Math.max(state.controller.map.getZoom(), 16);
       focusOn(state.controller, detail.latitude, detail.longitude, zoom);
     }
     renderDetail(detail);
@@ -1359,8 +1554,7 @@ function openCreate() {
 
   setPanel("create");
   els.panelTitle.textContent = "Nueva alerta";
-  els.locHint.hidden = false;
-  els.locHint.textContent = "Tocá el mapa para mover el punto de la alerta.";
+  showLocHint("Tocá el mapa para mover el punto de la alerta.");
 
   els.panelBody.replaceChildren();
 
@@ -1597,32 +1791,29 @@ function wire() {
   els.btnList.addEventListener("click", openList);
   els.panelClose.addEventListener("click", () => setPanel(null));
 
-  els.btnLocate.addEventListener("click", async () => {
-    setBusy(els.btnLocate, true);
-    els.btnSearchArea.hidden = true;
-    const position = await requestLocation({ silent: false });
-    setBusy(els.btnLocate, false);
-    if (position) {
-      focusOn(state.controller, position[0], position[1], 16);
-      els.locHint.hidden = true;
-      await loadNearbyAt(position[0], position[1]);
-      syncPushLocation(position);
-    }
-  });
+  els.btnLocate.addEventListener("click", locateUser);
+  if (els.locRetry) els.locRetry.addEventListener("click", locateUser);
 
   els.btnSearchArea.addEventListener("click", async () => {
     if (!state.controller) return;
+    clearTimeout(state.searchTimer);
+    state.searchTimer = null;
     const [lat, lon] = centerOf(state.controller);
     els.btnSearchArea.hidden = true;
-    setBusy(els.btnSearchArea, true, "Buscando.");
+    setBusy(els.btnSearchArea, true, "Buscando…");
     await loadNearbyAt(lat, lon);
     setBusy(els.btnSearchArea, false);
   });
 
-  window.addEventListener("online", () => toast("Conexión restablecida.", "info"));
-  window.addEventListener("offline", () =>
-    toast("Sin conexión. Las acciones no se guardarán.", "error"),
-  );
+  window.addEventListener("online", () => {
+    refreshOfflineNotice();
+    toast("Conexión restablecida.", "info");
+  });
+  window.addEventListener("offline", () => {
+    refreshOfflineNotice();
+    toast("Sin conexión. Las acciones no se guardarán.", "error");
+  });
+  refreshOfflineNotice();
 }
 
 function registerServiceWorker() {

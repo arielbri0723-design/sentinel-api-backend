@@ -416,6 +416,55 @@ img {
   box-shadow: 0 4px 14px rgba(11, 59, 54, 0.28);
 }
 
+/* Avisos apilados debajo de los filtros: estado, ubicación y conexión. */
+.map-notices {
+  position: absolute;
+  top: 56px;
+  left: 12px;
+  right: 12px;
+  z-index: 920;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.map-notices > * {
+  pointer-events: auto;
+}
+
+.map-status {
+  max-width: 100%;
+  margin: 0;
+  padding: 5px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 2px 8px rgba(11, 59, 54, 0.14);
+  pointer-events: none;
+}
+
+.offline-note {
+  max-width: min(100%, 420px);
+  margin: 0;
+  padding: 7px 12px;
+  border-radius: 12px;
+  background: #7c2d12;
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
+  box-shadow: 0 3px 10px rgba(11, 59, 54, 0.24);
+  pointer-events: none;
+}
+
 /* ---------- Mapa: filtros por tipo ---------- */
 .map-filters {
   position: absolute;
@@ -487,8 +536,8 @@ img {
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
 }
 
-/* ---------- Mapa: pines y grupos ---------- */
-.alert-icon {
+/* ---------- Mapa: pines, grupos y tooltips ---------- */
+.alert-pin {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -496,14 +545,101 @@ img {
   background: none;
 }
 
-.alert-dot {
-  display: block;
-  width: 18px;
-  height: 18px;
-  border: 3px solid #fff;
+.alert-pin-inner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 2.5px solid #fff;
   border-radius: 50%;
-  background: var(--teal);
-  box-shadow: 0 2px 6px rgba(11, 59, 54, 0.4);
+  color: #fff;
+  box-shadow: 0 2px 7px rgba(11, 59, 54, 0.42);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.pin-bg-accidente {
+  background: #d9480f;
+}
+
+.pin-bg-obra {
+  background: #f08c00;
+}
+
+.pin-bg-cierre {
+  background: #1c7ed6;
+}
+
+.pin-bg-clima {
+  background: #0ca678;
+}
+
+.pin-bg-otro {
+  background: #7048e8;
+}
+
+.alert-pin.has-confirmations .alert-pin-inner {
+  box-shadow: 0 0 0 2.5px #0a7d57, 0 3px 8px rgba(11, 59, 54, 0.35);
+}
+
+.pin-check,
+.pin-mine {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  color: #fff;
+  line-height: 1;
+  box-shadow: 0 1px 4px rgba(11, 59, 54, 0.35);
+}
+
+.pin-check {
+  right: 1px;
+  bottom: 1px;
+  width: 15px;
+  height: 15px;
+  background: #0a7d57;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.pin-mine {
+  top: 1px;
+  right: 1px;
+  width: 15px;
+  height: 15px;
+  background: var(--orange);
+  font-size: 8px;
+}
+
+.alert-pin.is-selected .alert-pin-inner {
+  transform: scale(1.22);
+}
+
+.alert-pin.is-selected .alert-pin-inner::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border: 3px solid rgba(194, 65, 12, 0.45);
+  border-radius: 50%;
+  pointer-events: none;
+  animation: pin-pulse 1.6s ease-out infinite;
+}
+
+@keyframes pin-pulse {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.9;
+  }
+  70%,
+  100% {
+    transform: scale(1.18);
+    opacity: 0;
+  }
 }
 
 .dot-accidente {
@@ -533,18 +669,89 @@ img {
   border-radius: 50%;
   background: rgba(11, 59, 54, 0.92);
   color: #fff;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
+  line-height: 1;
   box-shadow: 0 3px 10px rgba(11, 59, 54, 0.35);
 }
 
 .cluster-icon.cluster-md {
-  background: var(--orange);
+  font-size: 14px;
 }
 
 .cluster-icon.cluster-lg {
-  background: var(--danger);
-  font-size: 14px;
+  font-size: 16px;
+}
+
+.cluster-icon.cluster-kind-accidente {
+  background: #b93a0a;
+}
+
+.cluster-icon.cluster-kind-obra {
+  background: #a85b00;
+}
+
+.cluster-icon.cluster-kind-cierre {
+  background: #1864ab;
+}
+
+.cluster-icon.cluster-kind-clima {
+  background: #087f5b;
+}
+
+.cluster-icon.cluster-kind-otro {
+  background: #5f3dc4;
+}
+
+.leaflet-tooltip.alert-tooltip {
+  max-width: 220px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  white-space: normal;
+  box-shadow: 0 4px 14px rgba(11, 59, 54, 0.18);
+}
+
+.alert-tip-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--teal);
+}
+
+.alert-tip-head .dot {
+  width: 8px;
+  height: 8px;
+}
+
+.alert-tip-mine {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #fff1e8;
+  color: var(--orange-600);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.alert-tip-desc {
+  margin: 4px 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+.alert-tip-meta {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alert-pin.is-selected .alert-pin-inner::after {
+    animation: none;
+  }
 }
 
 /* Lista de alertas cercanas: confirmar sin cazar pines en el mapa. */
@@ -609,19 +816,35 @@ img {
 }
 
 .loc-hint {
-  position: absolute;
-  top: 58px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 900;
-  max-width: calc(100% - 24px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(100%, 420px);
   margin: 0;
-  padding: 8px 14px;
+  padding: 7px 12px;
   border-radius: 999px;
-  background: rgba(11, 59, 54, 0.9);
+  background: rgba(11, 59, 54, 0.92);
   color: #fff;
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 1.35;
   text-align: center;
+  box-shadow: 0 3px 10px rgba(11, 59, 54, 0.24);
+}
+
+.loc-retry {
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--teal);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.loc-retry:hover {
+  background: var(--teal-100);
 }
 
 .disclaimer-bar {

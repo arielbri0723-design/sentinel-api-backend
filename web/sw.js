@@ -1,15 +1,15 @@
 // Cachea el shell de la app para que abra sin conexión.
 // La API y los tiles del mapa nunca se cachean.
-const VERSION = "sentinel-v7";
+const VERSION = "sentinel-v8";
 
 const APP_SHELL = [
   "/",
   "/index.html",
-  "/assets/app.css?v=7",
-  "/js/app.js?v=7",
-  "/js/api.js?v=7",
-  "/js/config.js?v=7",
-  "/js/map.js?v=7",
+  "/assets/app.css?v=8",
+  "/js/app.js?v=8",
+  "/js/api.js?v=8",
+  "/js/config.js?v=8",
+  "/js/map.js?v=8",
   "/vendor/leaflet/leaflet.js",
   "/vendor/leaflet/leaflet.css",
   "/vendor/leaflet/images/marker-icon.png",

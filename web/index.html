@@ -17,7 +17,7 @@
 
     <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
     <link rel="stylesheet" href="/vendor/markercluster/MarkerCluster.css" />
-    <link rel="stylesheet" href="/assets/app.css?v=7" />
+    <link rel="stylesheet" href="/assets/app.css?v=8" />
   </head>
   <body>
     <div id="boot" class="boot">
@@ -167,6 +167,20 @@
           hidden
         ></div>
 
+        <div class="map-notices">
+          <p id="map-status" class="map-status" role="status" hidden></p>
+          <div id="loc-hint" class="loc-hint" hidden>
+            <span id="loc-hint-text"></span>
+            <button id="loc-retry" class="loc-retry" type="button" hidden>
+              Reintentar
+            </button>
+          </div>
+          <p id="offline-note" class="offline-note" role="status" hidden>
+            Sin conexión: el mapa puede no cargar, pero la lista sigue
+            disponible.
+          </p>
+        </div>
+
         <button id="btn-search-area" class="btn search-area" type="button" hidden>
           Buscar en esta zona
         </button>
@@ -197,10 +211,6 @@
             ＋ Alerta
           </button>
         </div>
-
-        <p id="loc-hint" class="loc-hint" hidden>
-          Tocá el mapa para elegir el lugar de la alerta.
-        </p>
       </main>
 
       <footer class="disclaimer-bar">
@@ -227,6 +237,6 @@
 
     <script src="/vendor/leaflet/leaflet.js"></script>
     <script src="/vendor/markercluster/leaflet.markercluster.js"></script>
-    <script type="module" src="/js/app.js?v=7"></script>
+    <script type="module" src="/js/app.js?v=8"></script>
   </body>
 </html>
