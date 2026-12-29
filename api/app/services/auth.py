@@ -71,5 +71,11 @@ def cerrar_sesion(token: str) -> None:
     sessions.revocar_sesion(token)
 
 
+def cambiar_password(session: Session, usuario: User, password: str) -> None:
+    """Reemplaza el hash de la contraseña de una cuenta existente."""
+    usuario.password_hash = hash_password(password)
+    session.commit()
+
+
 def buscar_usuario(session: Session, usuario_id: uuid.UUID) -> User | None:
     return session.get(User, usuario_id)

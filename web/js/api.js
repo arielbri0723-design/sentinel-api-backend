@@ -2,9 +2,13 @@
 // La sesión es un token Bearer: se guarda en localStorage con vencimiento y se
 // borra ante un 401. En producción todo comparte origen, así que no hay CORS.
 
-import { CONFIG } from "./config.js";
+import { CONFIG } from "./config.js?v=9";
 
 const TOKEN_KEY = "sentinel.session.v1";
+
+// La API renueva la sesión con el uso (30 días desde la última petición).
+// El cliente hace lo mismo con su copia local para no cerrar sesión solo.
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 export class ApiError extends Error {
   constructor(status, message, retryAfter = null) {
@@ -47,6 +51,19 @@ function saveSession(tokenResponse) {
 
 export function hasSession() {
   return readSession() !== null;
+}
+
+// Estira el vencimiento local cada vez que la API confirma que la sesión vale.
+function touchSession() {
+  let data;
+  try {
+    data = JSON.parse(localStorage.getItem(TOKEN_KEY) || "null");
+  } catch {
+    return;
+  }
+  if (!data || typeof data.token !== "string") return;
+  data.expiresAt = Date.now() + SESSION_TTL_MS;
+  localStorage.setItem(TOKEN_KEY, JSON.stringify(data));
 }
 
 export function clearSession() {
@@ -110,6 +127,7 @@ async function request(path, { method = "GET", body, auth = true, signal } = {})
     throw new ApiError(response.status, message, response.headers.get("Retry-After"));
   }
 
+  if (auth && session) touchSession();
   return data;
 }
 
@@ -137,6 +155,22 @@ export function logout() {
 
 export function me() {
   return request("/auth/me");
+}
+
+export function forgotPassword(email) {
+  return request("/auth/forgot-password", {
+    method: "POST",
+    body: { email },
+    auth: false,
+  });
+}
+
+export function resetPassword(token, password) {
+  return request("/auth/reset-password", {
+    method: "POST",
+    body: { token, password },
+    auth: false,
+  });
 }
 
 export function nearby(lat, lon, radiusM, limit) {
@@ -200,4 +234,34 @@ export function unreportAlert(id) {
   return request(`/alerts/${encodeURIComponent(id)}/reports`, {
     method: "DELETE",
   });
+}
+
+export function pushConfig() {
+  return request("/push/config");
+}
+
+export function subscribePush(subscription, location = null) {
+  const body = { endpoint: subscription.endpoint, keys: subscription.keys };
+  if (location) {
+    body.latitude = location[0];
+    body.longitude = location[1];
+  }
+  return request("/push/subscriptions", { method: "POST", body });
+}
+
+export function unsubscribePush(endpoint) {
+  return request("/push/subscriptions", {
+    method: "DELETE",
+    body: { endpoint },
+  });
+}
+
+export function testPush() {
+  return request("/push/test", { method: "POST" });
+}
+
+// Eventos del piloto medido: la API decide qué se registra y con qué hora.
+export function recordEvent(type, alertId = null) {
+  const body = alertId ? { type, alert_id: alertId } : { type };
+  return request("/events", { method: "POST", body });
 }

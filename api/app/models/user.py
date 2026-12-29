@@ -40,6 +40,18 @@ class User(Base):
         nullable=False,
         server_default=text("true"),
     )
+    # Cuentas de equipo, prueba, demo o siembra: quedan fuera de las métricas
+    # del piloto. El alta normal siempre crea cuentas externas.
+    is_internal: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=text("false"),
+    )
+    # Última actividad registrada (app, alerta, confirmación, reporte o push).
+    last_seen_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
 
     @validates("email")
     def _normalizar_email(self, _clave: str, valor: str) -> str:

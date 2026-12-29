@@ -1,20 +1,22 @@
 // Cachea el shell de la app para que abra sin conexión.
 // La API y los tiles del mapa nunca se cachean.
-const VERSION = "sentinel-v1";
+const VERSION = "sentinel-v9";
 
 const APP_SHELL = [
   "/",
   "/index.html",
-  "/assets/app.css",
-  "/js/app.js",
-  "/js/api.js",
-  "/js/config.js",
-  "/js/map.js",
+  "/assets/app.css?v=9",
+  "/js/app.js?v=9",
+  "/js/api.js?v=9",
+  "/js/config.js?v=9",
+  "/js/map.js?v=9",
   "/vendor/leaflet/leaflet.js",
   "/vendor/leaflet/leaflet.css",
   "/vendor/leaflet/images/marker-icon.png",
   "/vendor/leaflet/images/marker-icon-2x.png",
   "/vendor/leaflet/images/marker-shadow.png",
+  "/vendor/markercluster/leaflet.markercluster.js",
+  "/vendor/markercluster/MarkerCluster.css",
   "/manifest.webmanifest",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
@@ -46,8 +48,11 @@ function isApi(pathname) {
     pathname === "/ready" ||
     pathname === "/alerts" ||
     pathname.startsWith("/alerts/") ||
+    pathname === "/push" ||
+    pathname.startsWith("/push/") ||
     pathname === "/auth" ||
-    pathname.startsWith("/auth/")
+    pathname.startsWith("/auth/") ||
+    pathname === "/events"
   );
 }
 
@@ -84,4 +89,75 @@ self.addEventListener("fetch", (event) => {
   }
 
   event.respondWith(networkFirst(request));
+});
+
+// ---------- Notificaciones push ----------
+
+self.addEventListener("push", (event) => {
+  let payload = {};
+  if (event.data) {
+    try {
+      payload = event.data.json();
+    } catch {
+      payload = { body: event.data.text() };
+    }
+  }
+
+  const title =
+    typeof payload.title === "string" && payload.title
+      ? payload.title
+      : "Sentinel";
+  const url =
+    typeof payload.url === "string" && payload.url.startsWith("/")
+      ? payload.url
+      : "/";
+  const options = {
+    body:
+      typeof payload.body === "string" && payload.body
+        ? payload.body
+        : "Hay una alerta cerca.",
+    icon: "/icons/icon-192.png",
+    badge: "/icons/icon-192.png",
+    data: { url },
+  };
+  if (typeof payload.tag === "string" && payload.tag) {
+    options.tag = payload.tag;
+  }
+
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const data = event.notification.data || {};
+  const target = new URL(
+    typeof data.url === "string" ? data.url : "/",
+    self.location.origin,
+  );
+  if (target.origin !== self.location.origin) target.href = "/";
+  // Marca para que la app registre el toque en la notificación (piloto medido).
+  target.searchParams.set("from", "push");
+
+  event.waitUntil(
+    (async () => {
+      const ventanas = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      for (const ventana of ventanas) {
+        if (new URL(ventana.url).origin !== self.location.origin) continue;
+        await ventana.focus();
+        if ("navigate" in ventana) {
+          try {
+            await ventana.navigate(target.href);
+            return;
+          } catch {
+            // Algunos navegadores no dejan navegar la pestaña; se abre otra.
+          }
+        }
+        return;
+      }
+      await self.clients.openWindow(target.href);
+    })(),
+  );
 });

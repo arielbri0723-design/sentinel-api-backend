@@ -8,6 +8,35 @@
       name="description"
       content="Sentinel muestra y publica alertas geolocalizadas de tu zona. No es un servicio de emergencia."
     />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Sentinel" />
+    <meta property="og:locale" content="es_PY" />
+    <meta property="og:title" content="Sentinel — Alertas cercanas de tu zona" />
+    <meta
+      property="og:description"
+      content="Avisá y confirmá accidentes, obras, cierres y clima en Limpio y Piquete Cué. Piloto cerrado y gratuito."
+    />
+    <meta property="og:url" content="https://laptop-h2n386qk.tailfec312.ts.net/nuevos" />
+    <meta
+      property="og:image"
+      content="https://laptop-h2n386qk.tailfec312.ts.net/assets/og-sentinel.png"
+    />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Sentinel: mapa de alertas de Limpio y Piquete Cué en un celular"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Sentinel — Alertas cercanas de tu zona" />
+    <meta
+      name="twitter:description"
+      content="Avisá y confirmá accidentes, obras, cierres y clima en Limpio y Piquete Cué."
+    />
+    <meta
+      name="twitter:image"
+      content="https://laptop-h2n386qk.tailfec312.ts.net/assets/og-sentinel.png"
+    />
     <meta name="theme-color" content="#0b3b36" />
     <meta name="color-scheme" content="light" />
 
@@ -16,7 +45,8 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
 
     <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
-    <link rel="stylesheet" href="/assets/app.css" />
+    <link rel="stylesheet" href="/vendor/markercluster/MarkerCluster.css" />
+    <link rel="stylesheet" href="/assets/app.css?v=9" />
   </head>
   <body>
     <div id="boot" class="boot">
@@ -32,74 +62,215 @@
 
     <!-- Autenticación -->
     <main id="auth-view" class="auth" hidden>
+      <div class="auth-shell">
+        <section class="auth-hero" aria-label="Sentinel">
+          <div class="auth-intro">
+            <div class="auth-hero-top">
+              <div class="auth-brand">
+                <img src="/icons/icon-192.png" alt="" width="44" height="44" />
+                <span>Sentinel</span>
+              </div>
+              <span class="pilot-seal">Piloto cerrado · Limpio / Piquete Cué</span>
+            </div>
+            <p class="auth-kicker">Mapa vecinal de alertas</p>
+            <h1 class="auth-title">
+              ¿Viste algo en la calle?
+              <em>Avisá a tus vecinos.</em>
+            </h1>
+            <p class="auth-lead">
+              Avisá y confirmá accidentes, obras, cierres y clima cerca tuyo.
+              Gratis durante el piloto.
+            </p>
+          </div>
+
+          <div class="auth-info">
+            <ul class="auth-benefits" aria-label="Qué podés hacer en Sentinel">
+              <li>
+                <svg
+                  class="auth-benefit-icon"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path d="M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11Z" />
+                  <circle cx="12" cy="10" r="2.2" fill="currentColor" stroke="none" />
+                </svg>
+                <span>
+                  <strong>Mapa en vivo</strong>
+                  <small>Accidentes, obras, cierres y clima cerca tuyo.</small>
+                </span>
+              </li>
+              <li>
+                <svg
+                  class="auth-benefit-icon"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path d="M4 5h16v10H9l-5 4V5Z" />
+                  <path d="M8 9h8M8 12.5h5" />
+                </svg>
+                <span>
+                  <strong>Avisos de vecinos</strong>
+                  <small>Publicá lo que pasa y confirmá lo de otros.</small>
+                </span>
+              </li>
+              <li>
+                <svg
+                  class="auth-benefit-icon"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path d="M18 16v-5a6 6 0 0 0-12 0v5l-2 2h16l-2-2Z" />
+                  <path d="M10 20a2 2 0 0 0 4 0" />
+                </svg>
+                <span>
+                  <strong>Notificaciones</strong>
+                  <small>Recibí un aviso cuando aparece una alerta cerca.</small>
+                </span>
+              </li>
+            </ul>
+
+            <ol class="auth-steps" aria-label="Cómo funciona">
+              <li>
+                <span class="auth-step-n">1</span>
+                <span>
+                  <strong>Creá tu cuenta</strong>
+                  <small>Con tu email y una clave de 12+ caracteres.</small>
+                </span>
+              </li>
+              <li>
+                <span class="auth-step-n">2</span>
+                <span>
+                  <strong>Publicá o confirmá</strong>
+                  <small>Avisá lo que pasa o confirmá alertas de vecinos.</small>
+                </span>
+              </li>
+              <li>
+                <span class="auth-step-n">3</span>
+                <span>
+                  <strong>Instalala y activá la campana</strong>
+                  <small>Agregala a tu pantalla de inicio y recibí avisos.</small>
+                </span>
+              </li>
+            </ol>
+
+            <div id="auth-install" class="auth-install" hidden>
+              <p id="auth-install-text"></p>
+              <button id="btn-install-auth" class="btn primary" type="button" hidden>
+                Instalar Sentinel
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section class="auth-card" aria-label="Ingreso">
+          <header class="auth-head">
+            <h2 id="auth-card-title">Entrá a tu cuenta</h2>
+            <p id="auth-card-subtitle">¿Primera vez? Tocá «Crear cuenta».</p>
+          </header>
+
+          <div class="tabs" role="tablist" aria-label="Acceso">
+            <button
+              id="tab-login"
+              class="tab is-active"
+              type="button"
+              role="tab"
+              aria-selected="true"
+              aria-controls="auth-form"
+            >
+              Entrar
+            </button>
+            <button
+              id="tab-register"
+              class="tab"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="auth-form"
+            >
+              Crear cuenta
+            </button>
+          </div>
+
+          <form id="auth-form" novalidate>
+            <label class="field">
+              <span>Email</span>
+              <input
+                id="auth-email"
+                name="email"
+                type="email"
+                inputmode="email"
+                autocomplete="email"
+                required
+              />
+            </label>
+
+            <label class="field">
+              <span>Contraseña</span>
+              <input
+                id="auth-password"
+                name="password"
+                type="password"
+                autocomplete="current-password"
+                required
+              />
+            </label>
+
+            <p id="password-hint" class="hint" hidden>Mínimo 12 caracteres.</p>
+            <p id="auth-notice" class="notice" role="status" hidden></p>
+            <p id="auth-error" class="error" role="alert" hidden></p>
+
+            <button id="auth-submit" class="btn primary block" type="submit">
+              Entrar
+            </button>
+          </form>
+
+          <button id="auth-forgot" class="link" type="button">
+            ¿Olvidaste tu contraseña?
+          </button>
+
+          <p class="disclaimer">
+            Sentinel no es un servicio de emergencia. Ante un riesgo inmediato,
+            llamá al 911 o al número local.
+          </p>
+        </section>
+      </div>
+    </main>
+
+    <!-- Restablecer contraseña -->
+    <main id="reset-view" class="auth" hidden>
       <div class="auth-card">
         <header class="auth-head">
           <img src="/icons/icon-192.png" alt="" width="56" height="56" />
-          <h1>Sentinel</h1>
-          <p>Alertas geolocalizadas de tu zona.</p>
+          <h1>Nueva contraseña</h1>
+          <p>Elegí una contraseña nueva para tu cuenta.</p>
         </header>
 
-        <div class="tabs" role="tablist" aria-label="Acceso">
-          <button
-            id="tab-login"
-            class="tab is-active"
-            type="button"
-            role="tab"
-            aria-selected="true"
-            aria-controls="auth-form"
-          >
-            Entrar
-          </button>
-          <button
-            id="tab-register"
-            class="tab"
-            type="button"
-            role="tab"
-            aria-selected="false"
-            aria-controls="auth-form"
-          >
-            Crear cuenta
-          </button>
-        </div>
-
-        <form id="auth-form" novalidate>
+        <form id="reset-form" novalidate>
           <label class="field">
-            <span>Email</span>
+            <span>Contraseña nueva</span>
             <input
-              id="auth-email"
-              name="email"
-              type="email"
-              inputmode="email"
-              autocomplete="email"
-              required
-            />
-          </label>
-
-          <label class="field">
-            <span>Contraseña</span>
-            <input
-              id="auth-password"
+              id="reset-password"
               name="password"
               type="password"
-              autocomplete="current-password"
+              autocomplete="new-password"
               required
             />
           </label>
 
-          <p id="password-hint" class="hint" hidden>Mínimo 12 caracteres.</p>
-          <p id="auth-error" class="error" role="alert" hidden></p>
+          <p class="hint">Mínimo 12 caracteres.</p>
+          <p id="reset-error" class="error" role="alert" hidden></p>
 
-          <button id="auth-submit" class="btn primary block" type="submit">
-            Entrar
+          <button id="reset-submit" class="btn primary block" type="submit">
+            Guardar contraseña
           </button>
         </form>
 
-        <p class="disclaimer">
-          Sentinel no es un servicio de emergencia. Ante un riesgo inmediato,
-          llamá al 911 o al número local.
-        </p>
+        <button id="reset-cancel" class="link" type="button">
+          Volver al ingreso
+        </button>
       </div>
     </main>
+
 
     <!-- Aplicación -->
     <section id="app-view" class="app" hidden>
@@ -117,7 +288,58 @@
       <main class="map-wrap">
         <div id="map" aria-label="Mapa de alertas cercanas"></div>
 
+        <div
+          id="map-filters"
+          class="map-filters"
+          role="group"
+          aria-label="Filtrar alertas por tipo"
+          hidden
+        ></div>
+
+        <div class="map-notices">
+          <p id="map-status" class="map-status" role="status" hidden></p>
+          <div id="loc-hint" class="loc-hint" hidden>
+            <span id="loc-hint-text"></span>
+            <button id="loc-retry" class="loc-retry" type="button" hidden>
+              Reintentar
+            </button>
+          </div>
+          <p id="offline-note" class="offline-note" role="status" hidden>
+            Sin conexión: el mapa puede no cargar, pero la lista sigue
+            disponible.
+          </p>
+          <div id="install-banner" class="install-banner" hidden>
+            <div class="install-copy">
+              <strong id="install-title">Instalá Sentinel</strong>
+              <span id="install-text"></span>
+            </div>
+            <div class="install-actions">
+              <button id="btn-install" class="btn primary" type="button" hidden>
+                Instalar Sentinel
+              </button>
+              <button id="btn-install-dismiss" class="btn ghost" type="button">
+                Ahora no
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <button id="btn-search-area" class="btn search-area" type="button" hidden>
+          Buscar en esta zona
+        </button>
+
         <div class="map-actions">
+          <button
+            id="btn-notifications"
+            class="btn icon"
+            type="button"
+            title="Activar notificaciones"
+            aria-label="Activar notificaciones"
+            aria-pressed="false"
+            hidden
+          >
+            🔕
+          </button>
           <button
             id="btn-locate"
             class="btn icon"
@@ -127,14 +349,11 @@
           >
             ◎
           </button>
+          <button id="btn-list" class="btn" type="button">Lista</button>
           <button id="btn-create" class="btn primary" type="button">
             ＋ Alerta
           </button>
         </div>
-
-        <p id="loc-hint" class="loc-hint" hidden>
-          Tocá el mapa para elegir el lugar de la alerta.
-        </p>
       </main>
 
       <footer class="disclaimer-bar">
@@ -156,10 +375,64 @@
         <div id="panel-body" class="panel-body"></div>
       </aside>
 
+      <div id="onboarding" class="onboarding" hidden>
+        <div
+          class="onboarding-card"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="onboarding-title"
+        >
+          <button
+            id="onboarding-close"
+            class="btn icon ghost onboarding-close"
+            type="button"
+            aria-label="Cerrar guía"
+          >
+            ×
+          </button>
+          <p class="onboarding-badge">Guía rápida</p>
+          <h2 id="onboarding-title">Tres tips para arrancar</h2>
+          <p class="onboarding-lead">
+            Sentinel funciona si los vecinos avisan y confirman lo que pasa.
+          </p>
+          <ol class="onboarding-steps">
+            <li>
+              <span class="onboarding-n">1</span>
+              <div>
+                <strong>Avisá lo que pasa</strong>
+                <p>Tocá «+ Alerta», elegí el tipo y marcá el punto en el mapa.</p>
+              </div>
+            </li>
+            <li>
+              <span class="onboarding-n">2</span>
+              <div>
+                <strong>Confirmá alertas de vecinos</strong>
+                <p>Si ves algo real cerca tuyo, confirmalo para darle fuerza.</p>
+              </div>
+            </li>
+            <li>
+              <span class="onboarding-n">3</span>
+              <div>
+                <strong>Instalala y activá la campana</strong>
+                <p>Agregala a tu pantalla de inicio y recibí avisos de tu zona.</p>
+              </div>
+            </li>
+          </ol>
+          <p class="onboarding-note">
+            Para una prueba, empezá la descripción con
+            <strong>[PRUEBA]</strong> y cerrala después.
+          </p>
+          <button id="onboarding-start" class="btn primary block" type="button">
+            Empezar
+          </button>
+        </div>
+      </div>
+
       <div id="toast" class="toast" role="status" hidden></div>
     </section>
 
     <script src="/vendor/leaflet/leaflet.js"></script>
-    <script type="module" src="/js/app.js"></script>
+    <script src="/vendor/markercluster/leaflet.markercluster.js"></script>
+    <script type="module" src="/js/app.js?v=9"></script>
   </body>
 </html>
