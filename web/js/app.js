@@ -1,5 +1,5 @@
-import * as api from "./api.js?v=9";
-import { CONFIG } from "./config.js?v=9";
+import * as api from "./api.js?v=10";
+import { CONFIG } from "./config.js?v=10";
 import {
   KIND_COLORS,
   KIND_LABELS,
@@ -14,7 +14,7 @@ import {
   setSearchCoverage,
   setSelectedAlert,
   setUserMarker,
-} from "./map.js?v=9";
+} from "./map.js?v=10";
 
 const CFG = CONFIG;
 
@@ -31,6 +31,12 @@ const REPORT_REASONS = [
   ["spam", "Spam"],
   ["otro", "Otro motivo"],
 ];
+
+// El backend sigue llamando "otro" a este tipo; en la interfaz se muestra
+// como «Aviso» y se explica al crear para que no parezca una categoría de descarte.
+const KIND_HELP = Object.freeze({
+  otro: "Avisos generales: servicios, albergues, obstáculos o peligros que no entran en accidente, obra, cierre o clima.",
+});
 
 // El filtro por tipo se recuerda entre visitas: si alguien mira solo obras,
 // no tiene que volver a elegirlo cada vez que abre la app.
@@ -566,7 +572,7 @@ function kindBadge(kind) {
   const badge = el("span", "badge");
   const dot = el("span", "dot");
   dot.style.background = KIND_COLORS[kind] || KIND_COLORS.otro;
-  badge.append(dot, document.createTextNode(KIND_LABELS[kind] || "Otro"));
+  badge.append(dot, document.createTextNode(KIND_LABELS[kind] || "Aviso"));
   return badge;
 }
 
@@ -1797,6 +1803,13 @@ function openCreate() {
   }
   kindField.append(kind);
   form.append(kindField);
+
+  const kindHelp = el("p", "field-help", KIND_HELP.otro);
+  kindHelp.hidden = kind.value !== "otro";
+  kind.addEventListener("change", () => {
+    kindHelp.hidden = kind.value !== "otro";
+  });
+  form.append(kindHelp);
 
   const descriptionField = el("label", "field");
   descriptionField.append(el("span", "", "Descripción"));
