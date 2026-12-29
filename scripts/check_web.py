@@ -3,8 +3,9 @@
 
 Comprueba que el manifiesto, los iconos y los recursos referenciados existan,
 que los PNG tengan el tamaño declarado y que el HTML no use scripts ni estilos
-inline (la CSP no los permite). También verifica que la CSP de Caddy habilite
-los tiles de OpenStreetMap y el Referer que esos tiles exigen.
+inline (la CSP no los permite). También verifica la vista previa del enlace
+(Open Graph/Twitter) y que la CSP de Caddy habilite los tiles de OpenStreetMap
+y el Referer que esos tiles exigen.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import struct
 import sys
 from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
@@ -35,9 +37,15 @@ class AssetParser(HTMLParser):
         self.assets: list[str] = []
         self.inline_scripts: list[str] = []
         self.inline_styles: list[str] = []
+        self.meta: dict[str, str] = {}
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = dict(attrs)
+        if tag == "meta":
+            key = values.get("property") or values.get("name")
+            content = values.get("content")
+            if key and content is not None:
+                self.meta[key] = content
         if tag == "script":
             if values.get("src"):
                 self.assets.append(values["src"])
@@ -111,6 +119,60 @@ def main() -> int:
         check(path is not None and path.is_file(), f"index.html: falta {asset}", errors)
     check(not parser.inline_scripts, "index.html: hay <script> sin src", errors)
     check(not parser.inline_styles, "index.html: hay atributos style inline", errors)
+
+    # --- Vista previa del enlace (Open Graph / Twitter) ---
+    for key in (
+        "og:title",
+        "og:description",
+        "og:url",
+        "og:image",
+        "og:image:width",
+        "og:image:height",
+        "twitter:card",
+        "twitter:image",
+    ):
+        check(bool(parser.meta.get(key)), f"index.html: falta meta {key}", errors)
+
+    og_url = urlparse(parser.meta.get("og:url", ""))
+    check(og_url.path == "/nuevos", "index.html: og:url debe apuntar a /nuevos", errors)
+    og_image = urlparse(parser.meta.get("og:image", ""))
+    check(
+        og_image.scheme == "https" and bool(og_image.netloc),
+        "index.html: og:image debe ser una URL absoluta https",
+        errors,
+    )
+    check(
+        og_image.netloc == og_url.netloc,
+        "index.html: og:image debe estar en el mismo sitio que og:url",
+        errors,
+    )
+    image_path = local_asset(og_image.path)
+    check(
+        image_path is not None and image_path.is_file(),
+        f"index.html: falta la imagen OG {og_image.path}",
+        errors,
+    )
+    if image_path is not None and image_path.is_file():
+        try:
+            width, height = png_size(image_path)
+        except ValueError as error:
+            errors.append(str(error))
+        else:
+            check(
+                parser.meta.get("og:image:width") == str(width),
+                "index.html: og:image:width no coincide con la imagen",
+                errors,
+            )
+            check(
+                parser.meta.get("og:image:height") == str(height),
+                "index.html: og:image:height no coincide con la imagen",
+                errors,
+            )
+    check(
+        urlparse(parser.meta.get("twitter:image", "")).path == og_image.path,
+        "index.html: twitter:image debe usar la misma imagen que og:image",
+        errors,
+    )
 
     # --- Service worker: el shell debe existir ---
     worker = SERVICE_WORKER.read_text(encoding="utf-8")

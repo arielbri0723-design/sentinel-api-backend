@@ -1,7 +1,7 @@
 // Envoltorio de Leaflet. Mantiene capas de cobertura, zonas (círculos de
 // radio), alertas (pines agrupados), ubicación y borrador.
 
-import { CONFIG } from "./config.js?v=8";
+import { CONFIG } from "./config.js?v=9";
 
 export const KIND_COLORS = Object.freeze({
   accidente: "#d9480f",

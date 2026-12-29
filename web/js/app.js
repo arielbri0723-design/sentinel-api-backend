@@ -1,5 +1,5 @@
-import * as api from "./api.js?v=8";
-import { CONFIG } from "./config.js?v=8";
+import * as api from "./api.js?v=9";
+import { CONFIG } from "./config.js?v=9";
 import {
   KIND_COLORS,
   KIND_LABELS,
@@ -14,7 +14,7 @@ import {
   setSearchCoverage,
   setSelectedAlert,
   setUserMarker,
-} from "./map.js?v=8";
+} from "./map.js?v=9";
 
 const CFG = CONFIG;
 
@@ -43,6 +43,12 @@ const NEWCOMER_PATH = "/nuevos";
 const WELCOME_NOTICE =
   "Bienvenido al piloto de Sentinel. Creá tu cuenta con tu correo y una clave de 12 caracteres o más; después aceptá la ubicación y las notificaciones.";
 
+// El aviso de instalación se puede posponer una semana; la guía de bienvenida
+// se muestra una sola vez, al terminar el registro.
+const INSTALL_DISMISS_KEY = "sentinel.installDismissed.v1";
+const INSTALL_DISMISS_MS = 7 * 24 * 60 * 60 * 1000;
+const ONBOARDING_KEY = "sentinel.onboarding.v1";
+
 function knownKind(kind) {
   return Object.prototype.hasOwnProperty.call(KIND_LABELS, kind);
 }
@@ -53,6 +59,8 @@ const els = {
   appView: document.getElementById("app-view"),
   tabLogin: document.getElementById("tab-login"),
   tabRegister: document.getElementById("tab-register"),
+  authCardTitle: document.getElementById("auth-card-title"),
+  authCardSubtitle: document.getElementById("auth-card-subtitle"),
   authForm: document.getElementById("auth-form"),
   authEmail: document.getElementById("auth-email"),
   authPassword: document.getElementById("auth-password"),
@@ -61,6 +69,9 @@ const els = {
   authNotice: document.getElementById("auth-notice"),
   authSubmit: document.getElementById("auth-submit"),
   authForgot: document.getElementById("auth-forgot"),
+  authInstall: document.getElementById("auth-install"),
+  authInstallText: document.getElementById("auth-install-text"),
+  btnInstallAuth: document.getElementById("btn-install-auth"),
   resetView: document.getElementById("reset-view"),
   resetForm: document.getElementById("reset-form"),
   resetPassword: document.getElementById("reset-password"),
@@ -81,10 +92,18 @@ const els = {
   locHintText: document.getElementById("loc-hint-text"),
   locRetry: document.getElementById("loc-retry"),
   offlineNote: document.getElementById("offline-note"),
+  installBanner: document.getElementById("install-banner"),
+  installTitle: document.getElementById("install-title"),
+  installText: document.getElementById("install-text"),
+  btnInstall: document.getElementById("btn-install"),
+  btnInstallDismiss: document.getElementById("btn-install-dismiss"),
   panel: document.getElementById("panel"),
   panelTitle: document.getElementById("panel-title"),
   panelClose: document.getElementById("panel-close"),
   panelBody: document.getElementById("panel-body"),
+  onboarding: document.getElementById("onboarding"),
+  onboardingClose: document.getElementById("onboarding-close"),
+  onboardingStart: document.getElementById("onboarding-start"),
   toast: document.getElementById("toast"),
 };
 
@@ -100,6 +119,8 @@ const state = {
   pendingAlertId: null,
   pendingPushClick: false,
   appOpenTracked: false,
+  justRegistered: false,
+  onboardingOpen: false,
   resetToken: null,
   selectedId: null,
   nearbySeq: 0,
@@ -120,6 +141,12 @@ const state = {
     enabled: false,
     endpoint: null,
     lastSync: 0,
+  },
+  install: {
+    deferred: null,
+    accepted: false,
+    installed: false,
+    dismissed: loadInstallDismissed(),
   },
   toastTimer: null,
 };
@@ -573,6 +600,181 @@ function handleError(error) {
   toast(messageFor(error), "error");
 }
 
+// ---------- Instalación de la PWA ----------
+
+function isStandalone() {
+  return (
+    window.matchMedia("(display-mode: standalone)").matches ||
+    window.navigator.standalone === true
+  );
+}
+
+function isIOSDevice() {
+  return (
+    /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  );
+}
+
+function loadInstallDismissed() {
+  try {
+    const until = Number(localStorage.getItem(INSTALL_DISMISS_KEY) || 0);
+    return until > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+function dismissInstallPrompt() {
+  state.install.dismissed = true;
+  try {
+    localStorage.setItem(
+      INSTALL_DISMISS_KEY,
+      String(Date.now() + INSTALL_DISMISS_MS),
+    );
+  } catch {
+    // Si no se puede guardar, el aviso se oculta solo en esta visita.
+  }
+  updateInstallPrompts();
+}
+
+function installMode() {
+  if (state.install.installed || state.install.accepted || isStandalone()) {
+    return "none";
+  }
+  if (state.install.deferred) return "android";
+  if (isIOSDevice()) return "ios";
+  return "none";
+}
+
+function updateInstallPrompts() {
+  const mode = installMode();
+
+  if (els.authInstall) {
+    els.authInstall.hidden = mode === "none";
+    if (els.authInstallText) {
+      els.authInstallText.textContent =
+        mode === "ios"
+          ? "En iPhone: tocá Compartir → «Agregar a pantalla de inicio» y abrí Sentinel desde el ícono."
+          : "Instalá Sentinel en tu celular y abrila como una app.";
+    }
+    if (els.btnInstallAuth) els.btnInstallAuth.hidden = mode !== "android";
+  }
+
+  if (!els.installBanner) return;
+  const showBanner =
+    mode !== "none" && !state.install.dismissed && !els.appView.hidden;
+  els.installBanner.hidden = !showBanner;
+  if (!showBanner) return;
+
+  if (els.installTitle) {
+    els.installTitle.textContent =
+      mode === "ios" ? "Agregala a tu pantalla de inicio" : "Instalá Sentinel";
+  }
+  if (els.installText) {
+    els.installText.textContent =
+      mode === "ios"
+        ? "Tocá Compartir → «Agregar a pantalla de inicio» para recibir avisos."
+        : "Abrila desde tu ícono y activá la campana.";
+  }
+  if (els.btnInstall) els.btnInstall.hidden = mode !== "android";
+  if (els.btnInstallDismiss) {
+    els.btnInstallDismiss.textContent =
+      mode === "ios" ? "Entendido" : "Ahora no";
+  }
+}
+
+function onBeforeInstallPrompt(event) {
+  event.preventDefault();
+  state.install.deferred = event;
+  updateInstallPrompts();
+}
+
+function onAppInstalled() {
+  state.install.installed = true;
+  state.install.accepted = true;
+  state.install.deferred = null;
+  updateInstallPrompts();
+  if (state.user) {
+    toast(
+      "Sentinel instalada. Ya podés abrirla desde tu pantalla de inicio.",
+      "ok",
+    );
+  }
+}
+
+async function promptInstall() {
+  const deferred = state.install.deferred;
+  if (!deferred) {
+    updateInstallPrompts();
+    return;
+  }
+  const buttons = [els.btnInstall, els.btnInstallAuth].filter(Boolean);
+  for (const button of buttons) setBusy(button, true, "Abriendo…");
+  try {
+    deferred.prompt();
+    const choice = await deferred.userChoice;
+    state.install.deferred = null;
+    if (choice && choice.outcome === "accepted") {
+      state.install.accepted = true;
+      updateInstallPrompts();
+      if (state.user) {
+        toast(
+          "Instalación iniciada. Buscá Sentinel en tu pantalla de inicio.",
+          "info",
+        );
+      }
+    } else {
+      dismissInstallPrompt();
+    }
+  } catch {
+    state.install.deferred = null;
+    updateInstallPrompts();
+  } finally {
+    for (const button of buttons) setBusy(button, false);
+    updateInstallPrompts();
+  }
+}
+
+// ---------- Guía rápida de bienvenida ----------
+
+function onboardingSeen() {
+  try {
+    return localStorage.getItem(ONBOARDING_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markOnboardingSeen() {
+  try {
+    localStorage.setItem(ONBOARDING_KEY, "1");
+  } catch {
+    // Sin localStorage la guía se puede volver a mostrar.
+  }
+}
+
+function openOnboarding() {
+  if (!els.onboarding) return;
+  state.onboardingOpen = true;
+  els.onboarding.hidden = false;
+  if (els.onboardingStart) els.onboardingStart.focus();
+}
+
+function closeOnboarding() {
+  if (!els.onboarding || !state.onboardingOpen) return;
+  state.onboardingOpen = false;
+  els.onboarding.hidden = true;
+  markOnboardingSeen();
+}
+
+function maybeShowOnboarding() {
+  if (!state.justRegistered) return;
+  state.justRegistered = false;
+  if (onboardingSeen()) return;
+  openOnboarding();
+}
+
 // ---------- Autenticación ----------
 
 function setTab(tab) {
@@ -585,6 +787,16 @@ function setTab(tab) {
   els.authSubmit.textContent = isLogin ? "Entrar" : "Crear cuenta";
   els.authPassword.autocomplete = isLogin ? "current-password" : "new-password";
   els.passwordHint.hidden = isLogin;
+  if (els.authCardTitle) {
+    els.authCardTitle.textContent = isLogin
+      ? "Entrá a tu cuenta"
+      : "Creá tu cuenta";
+  }
+  if (els.authCardSubtitle) {
+    els.authCardSubtitle.textContent = isLogin
+      ? "¿Primera vez? Tocá «Crear cuenta»."
+      : "Usá tu email real y una clave de 12 caracteres o más.";
+  }
   hideAuthError();
   hideNotice();
 }
@@ -631,11 +843,13 @@ async function onAuthSubmit(event) {
   setBusy(els.authSubmit, true, label);
 
   try {
-    if (state.tab === "register") {
+    const registering = state.tab === "register";
+    if (registering) {
       await api.register(email, password);
     }
     await api.login(email, password);
     state.user = await api.me();
+    state.justRegistered = registering;
     els.authForm.reset();
     showApp();
   } catch (error) {
@@ -659,6 +873,7 @@ function showAuth(notice = "") {
   hideAuthError();
   if (notice) showNotice(notice);
   else hideNotice();
+  updateInstallPrompts();
 }
 
 // ---------- Recuperación de contraseña ----------
@@ -795,6 +1010,8 @@ function showApp() {
   }
 
   initPush();
+  updateInstallPrompts();
+  maybeShowOnboarding();
 }
 
 async function startWithDeepLink(id) {
@@ -813,6 +1030,7 @@ function logoutLocal() {
   state.user = null;
   // Si otra cuenta inicia sesión en la misma pestaña, su apertura también se mide.
   state.appOpenTracked = false;
+  state.justRegistered = false;
   state.position = null;
   state.alerts = [];
   state.mine = [];
@@ -842,10 +1060,12 @@ function logoutLocal() {
   if (location.pathname !== "/") history.replaceState(null, "", "/");
 
   setPanel(null);
+  closeOnboarding();
   els.authForm.reset();
   els.appView.hidden = true;
   els.authView.hidden = false;
   setTab("login");
+  updateInstallPrompts();
 }
 
 async function logout() {
@@ -1783,6 +2003,32 @@ function wire() {
     state.resetToken = null;
     showAuth();
   });
+
+  if (els.btnInstall) els.btnInstall.addEventListener("click", promptInstall);
+  if (els.btnInstallAuth) {
+    els.btnInstallAuth.addEventListener("click", promptInstall);
+  }
+  if (els.btnInstallDismiss) {
+    els.btnInstallDismiss.addEventListener("click", dismissInstallPrompt);
+  }
+  if (els.onboardingClose) {
+    els.onboardingClose.addEventListener("click", closeOnboarding);
+  }
+  if (els.onboardingStart) {
+    els.onboardingStart.addEventListener("click", closeOnboarding);
+  }
+  if (els.onboarding) {
+    els.onboarding.addEventListener("click", (event) => {
+      if (event.target === els.onboarding) closeOnboarding();
+    });
+  }
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && state.onboardingOpen) {
+      closeOnboarding();
+    }
+  });
+  window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+  window.addEventListener("appinstalled", onAppInstalled);
 
   els.btnMine.addEventListener("click", openMine);
   els.btnLogout.addEventListener("click", logout);
