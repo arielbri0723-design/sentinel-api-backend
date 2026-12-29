@@ -6,7 +6,7 @@
     <title>Sentinel — Alertas cercanas</title>
     <meta
       name="description"
-      content="Sentinel muestra y publica alertas geolocalizadas de tu zona. No es un servicio de emergencia."
+      content="Mapa vecinal de alertas y avisos en Limpio y alrededores. Para vecinos y conductores de apps, delivery y taxi. No es un servicio de emergencia."
     />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Sentinel" />
@@ -14,7 +14,7 @@
     <meta property="og:title" content="Sentinel — Alertas cercanas de tu zona" />
     <meta
       property="og:description"
-      content="Avisá y confirmá accidentes, obras, cierres y clima en Limpio y alrededores. Piloto cerrado y gratuito."
+      content="Mapa vecinal de Limpio y alrededores para vecinos y conductores de apps, delivery y taxi. Waze te dice cómo llegar; Sentinel te avisa qué pasa en tu zona. Piloto cerrado y gratuito."
     />
     <meta property="og:url" content="https://laptop-h2n386qk.tailfec312.ts.net/nuevos" />
     <meta
@@ -31,7 +31,7 @@
     <meta name="twitter:title" content="Sentinel — Alertas cercanas de tu zona" />
     <meta
       name="twitter:description"
-      content="Avisá y confirmá accidentes, obras, cierres y clima en Limpio y alrededores."
+      content="Mapa vecinal de Limpio y alrededores para vecinos y conductores de apps, delivery y taxi. Waze te dice cómo llegar; Sentinel te avisa qué pasa en tu zona."
     />
     <meta
       name="twitter:image"
@@ -46,7 +46,7 @@
 
     <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
     <link rel="stylesheet" href="/vendor/markercluster/MarkerCluster.css" />
-    <link rel="stylesheet" href="/assets/app.css?v=9" />
+    <link rel="stylesheet" href="/assets/app.css?v=10" />
   </head>
   <body>
     <div id="boot" class="boot">
@@ -78,8 +78,13 @@
               <em>Avisá a tus vecinos.</em>
             </h1>
             <p class="auth-lead">
-              Avisá y confirmá accidentes, obras, cierres y clima cerca tuyo.
-              Gratis durante el piloto.
+              Mapa vecinal de lo que pasa en Limpio y alrededores. No es un navegador:
+              <strong>
+                Waze te dice cómo llegar; Sentinel te avisa qué está pasando en tu zona.
+              </strong>
+              <span class="auth-audience">
+                Para vecinos y conductores de apps, delivery y taxi que recorren Limpio.
+              </span>
             </p>
           </div>
 
@@ -96,7 +101,7 @@
                 </svg>
                 <span>
                   <strong>Mapa en vivo</strong>
-                  <small>Accidentes, obras, cierres y clima cerca tuyo.</small>
+                  <small>Accidentes, obras, cierres, clima y avisos cerca tuyo.</small>
                 </span>
               </li>
               <li>
@@ -419,7 +424,7 @@
             </li>
           </ol>
           <p class="onboarding-note">
-            Para una prueba, empezá la descripción con
+            ¿Vas a probar? Empezá la descripción con
             <strong>[PRUEBA]</strong> y cerrala después.
           </p>
           <button id="onboarding-start" class="btn primary block" type="button">
@@ -433,6 +438,6 @@
 
     <script src="/vendor/leaflet/leaflet.js"></script>
     <script src="/vendor/markercluster/leaflet.markercluster.js"></script>
-    <script type="module" src="/js/app.js?v=9"></script>
+    <script type="module" src="/js/app.js?v=10"></script>
   </body>
 </html>
